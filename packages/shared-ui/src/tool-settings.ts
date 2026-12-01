@@ -15,8 +15,12 @@
 
 import { COMPETITIONS_API, CompetitionApiError } from './competition.js';
 
-/** Tools the platform keeps settings for */
-export type SettingsTool = 'banner';
+/**
+ * Tools the platform keeps settings for: `banner` is the banner generator's
+ * form; `bannerfooter` the same tool's sponsor footer (up to 12 sponsor logos
+ * as data URIs)
+ */
+export type SettingsTool = 'banner' | 'bannerfooter';
 
 /** One stored settings object (`settings: null` = nothing saved yet) */
 export interface ToolSettings {

@@ -2,7 +2,7 @@ import '../../style.css'
 import './banner.css'
 import { renderSiteNav, initSiteNav, injectSiteNavStyles, initCompetitionSelector } from '@figureskatingtools/shared-ui'
 import { fetchUser, renderSignInView, setupUserMenu, type UserInfo } from '../../shell.js'
-import { initGenerator, renderGeneratorPage } from './generator.js'
+import { initBannerPage, renderBannerPage } from './page.js'
 
 const appElement = document.querySelector<HTMLDivElement>('#app')!;
 
@@ -24,7 +24,7 @@ function renderAuthenticatedView(userInfo: UserInfo) {
   appElement.innerHTML = `
     ${renderSiteNav({ activeApp: 'banner', logoUrl: '/logo.png' })}
 
-    ${renderGeneratorPage()}
+    ${renderBannerPage()}
 
     <footer class="site-footer">
       <p>Supporting the figure skating community — created with a pinch of AI ❤️</p>
@@ -44,7 +44,7 @@ function renderAuthenticatedView(userInfo: UserInfo) {
     void initCompetitionSelector(competitionSlot);
   }
 
-  initGenerator();
+  initBannerPage();
 }
 
 init();

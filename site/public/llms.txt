@@ -10,7 +10,7 @@ Only the front page, the privacy notice and the terms of use are public. The too
 - Protocol Generator: produces the complete official protocol book (cover, competition info, time schedule, podiums, results, judges' details, synchronized skating team pages).
 - Score Modifier: splits the FS Manager "Judges Details per Skater" export into one readable page per skater or team.
 - GDPR Removal Tool: handles skaters' data-removal requests by replacing the name and club in published FS Manager result pages and PDFs, keeping placements and scores.
-- Competition Banner Generator: creates a branded competition banner with name, dates, venue and federation and club logos.
+- Competition Banner Generator: creates a branded competition banner with name, dates, venue and federation and club logos, and a matching sponsor-logo footer for FS Manager printouts.
 - Live FS Manager link: FS Manager can push schedules, entries and PDFs to the platform while the event runs.
 
 ## Links
