@@ -32,11 +32,18 @@ export interface CopySponsorsOptions {
   /** The footer's sponsors right now (read whenever the preview is worked out) */
   currentSponsors(): readonly FooterSponsor[];
   onAdd(source: FooterSettings, from: PlatformCompetition): void;
+  /** The dialog is gone, however it was closed (before `onAdd` when adding) */
+  onClose(): void;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function openCopySponsorsDialog(opts: CopySponsorsOptions): void {
+/** An open dialog: `close()` takes it away without adding anything */
+export interface CopySponsorsDialog {
+  close(): void;
+}
+
+export function openCopySponsorsDialog(opts: CopySponsorsOptions): CopySponsorsDialog {
   const dialog = document.createElement('dialog');
   dialog.className = 'banner-dialog';
   dialog.setAttribute('aria-labelledby', 'copySponsorsTitle');
@@ -84,6 +91,7 @@ export function openCopySponsorsDialog(opts: CopySponsorsOptions): void {
     dialog.close();
     dialog.remove();
     if (opts.trigger.isConnected) opts.trigger.focus();
+    opts.onClose();
   };
   cancelButton.addEventListener('click', close);
   dialog.addEventListener('cancel', (e) => {
@@ -201,4 +209,6 @@ export function openCopySponsorsDialog(opts: CopySponsorsOptions): void {
     select.replaceChildren(new Option('Choose a competition…', ''), ...options);
     select.disabled = false;
   })();
+
+  return { close };
 }

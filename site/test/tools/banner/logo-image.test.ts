@@ -87,14 +87,22 @@ describe('trimBounds', () => {
 
 describe('scaleBox', () => {
   it('rounds outwards', () => {
-    expect(scaleBox({ x: 3, y: 2, w: 5, h: 4 }, 2.5, 1000, 1000)).toEqual({ x: 7, y: 5, w: 13, h: 10 });
-    expect(scaleBox({ x: 1, y: 1, w: 2, h: 2 }, 1, 10, 10)).toEqual({ x: 1, y: 1, w: 2, h: 2 });
+    expect(scaleBox({ x: 3, y: 2, w: 5, h: 4 }, 2.5, 2.5, 1000, 1000)).toEqual({ x: 7, y: 5, w: 13, h: 10 });
+    expect(scaleBox({ x: 1, y: 1, w: 2, h: 2 }, 1, 1, 10, 10)).toEqual({ x: 1, y: 1, w: 2, h: 2 });
   });
 
   it('clamps to the source and keeps at least one pixel', () => {
-    expect(scaleBox({ x: 5, y: 5, w: 10, h: 10 }, 3, 40, 30)).toEqual({ x: 15, y: 15, w: 25, h: 15 });
-    expect(scaleBox({ x: 0, y: 0, w: 0, h: 0 }, 4, 40, 30)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
-    expect(scaleBox({ x: 50, y: 50, w: 5, h: 5 }, 1, 40, 30)).toEqual({ x: 39, y: 29, w: 1, h: 1 });
+    expect(scaleBox({ x: 5, y: 5, w: 10, h: 10 }, 3, 3, 40, 30)).toEqual({ x: 15, y: 15, w: 25, h: 15 });
+    expect(scaleBox({ x: 0, y: 0, w: 0, h: 0 }, 4, 4, 40, 30)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+    expect(scaleBox({ x: 50, y: 50, w: 5, h: 5 }, 1, 1, 40, 30)).toEqual({ x: 39, y: 29, w: 1, h: 1 });
+  });
+
+  it('scales each axis on its own', () => {
+    // A 100 × 8000 source analysed at 13 × 1024: the two scales differ (7.69 and
+    // 7.81), and with the horizontal one the bottom rows would map 120 px too high
+    const box = { x: 0, y: 1011, w: 13, h: 13 };
+    expect(scaleBox(box, 100 / 13, 8000 / 1024, 100, 8000)).toEqual({ x: 0, y: 7898, w: 100, h: 102 });
+    expect(scaleBox({ x: 2, y: 3, w: 4, h: 5 }, 2, 10, 100, 100)).toEqual({ x: 4, y: 30, w: 8, h: 50 });
   });
 });
 

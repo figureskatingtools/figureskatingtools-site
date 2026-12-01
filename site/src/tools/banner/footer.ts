@@ -16,7 +16,7 @@ import {
   type PlatformCompetition,
 } from '@figureskatingtools/shared-ui';
 import { canvasToBlob, canvasToBmp, save, slugify } from './export.js';
-import { openCopySponsorsDialog } from './footer-copy.js';
+import { openCopySponsorsDialog, type CopySponsorsDialog } from './footer-copy.js';
 import {
   FOOTER_ACCENT_HEIGHT,
   FOOTER_ACCENT_STOPS,
@@ -119,6 +119,8 @@ let pendingBatches = 0;
 let batchChain: Promise<void> = Promise.resolve();
 /** Logos a running batch added that no save has been asked for yet */
 let batchUnsaved = false;
+/** The "copy from another competition" dialog while it is open */
+let copyDialog: CopySponsorsDialog | null = null;
 let dragId: string | null = null;
 let unloadGuarded = false;
 
@@ -615,8 +617,13 @@ async function runBatch(files: File[], generation: number): Promise<void> {
 }
 
 /** Sponsors picked in the copy dialog: decoded first, then appended (never replacing) */
-async function addCopied(source: FooterSettings, from: PlatformCompetition): Promise<void> {
-  const generation = memory.generation;
+/**
+ * Append another competition's sponsors. `generation` is the load the dialog
+ * was opened under: a competition switched meanwhile (another tab can do it
+ * under an open dialog) must not receive them.
+ */
+async function addCopied(source: FooterSettings, from: PlatformCompetition, generation: number): Promise<void> {
+  if (generation !== memory.generation) return;
   const decoded = new Map<string, LogoView>();
   await Promise.all(source.sponsors.map(async (s) => {
     decoded.set(s.dataUri, await viewFor(s.dataUri));
@@ -752,6 +759,13 @@ function startLoad(competition: PlatformCompetition | null): Promise<void> {
   }
   clearMessages();
   setProgress('');
+  const openDialog = copyDialog;
+  if (openDialog) {
+    // It was opened for the competition shown until now: what it would add
+    // belongs there, not to the one being loaded
+    openDialog.close();
+    addMessage('The competition changed, so nothing was copied.', 'info');
+  }
   return memory.load(competition);
 }
 
@@ -944,11 +958,15 @@ export function initFooter(): { activate(): void } {
   const copyButton = el<HTMLButtonElement>('btnCopySponsors');
   copyButton.addEventListener('click', () => {
     if (!uiEnabled) return;
-    openCopySponsorsDialog({
+    const generation = memory.generation;
+    copyDialog = openCopySponsorsDialog({
       trigger: copyButton,
       excludeId: memory.competition?.id ?? null,
       currentSponsors: () => state.sponsors,
-      onAdd: (source, from) => void addCopied(source, from),
+      onAdd: (source, from) => void addCopied(source, from, generation),
+      onClose: () => {
+        copyDialog = null;
+      },
     });
   });
 

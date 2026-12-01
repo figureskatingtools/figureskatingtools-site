@@ -90,14 +90,16 @@ export function trimBounds(data: Pixels, width: number, height: number): TrimBox
 
 /**
  * A box found on a reduced analysis canvas, mapped back to source pixels:
- * rounded outwards, clamped to the source, at least 1 × 1.
+ * rounded outwards, clamped to the source, at least 1 × 1. Each axis has its
+ * own scale: the analysis canvas's sides are rounded separately, so on a very
+ * long image the two differ enough to move the box off the logo.
  */
-export function scaleBox(box: TrimBox, scale: number, maxW: number, maxH: number): TrimBox {
+export function scaleBox(box: TrimBox, scaleX: number, scaleY: number, maxW: number, maxH: number): TrimBox {
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-  const x0 = clamp(Math.floor(box.x * scale), 0, Math.max(0, maxW - 1));
-  const y0 = clamp(Math.floor(box.y * scale), 0, Math.max(0, maxH - 1));
-  const x1 = clamp(Math.ceil((box.x + box.w) * scale), 0, maxW);
-  const y1 = clamp(Math.ceil((box.y + box.h) * scale), 0, maxH);
+  const x0 = clamp(Math.floor(box.x * scaleX), 0, Math.max(0, maxW - 1));
+  const y0 = clamp(Math.floor(box.y * scaleY), 0, Math.max(0, maxH - 1));
+  const x1 = clamp(Math.ceil((box.x + box.w) * scaleX), 0, maxW);
+  const y1 = clamp(Math.ceil((box.y + box.h) * scaleY), 0, maxH);
   return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
 }
 

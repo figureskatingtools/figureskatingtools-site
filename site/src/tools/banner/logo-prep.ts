@@ -292,7 +292,7 @@ export async function prepareLogo(file: File): Promise<PreparedLogo> {
     if (!box) throw new LogoPrepError('blank');
 
     // 4. Crop from the source, at the stored size (never upscaled)
-    const crop = scaleBox(box, sw / aw, sw, sh);
+    const crop = scaleBox(box, sw / aw, sh / ah, sw, sh);
     const target = fitLogoSize(crop.w, crop.h);
 
     // 5.–7. Downscale, check contrast, encode within the budget
