@@ -25,6 +25,7 @@ afterEach(() => {
 describe('toolSettingsUrl', () => {
   it('builds the settings route of one competition and tool', () => {
     expect(toolSettingsUrl(COMP_ID, 'banner')).toBe(`/api/competitions/${COMP_ID}/settings/banner`);
+    expect(toolSettingsUrl(COMP_ID, 'bannerfooter').endsWith('/settings/bannerfooter')).toBe(true);
   });
 });
 

@@ -130,3 +130,80 @@ def test_purge_removes_them(table, blobs):
     deleted, ok = fa._delete_competition_blobs(blobs, cid)
     assert ok and deleted == 1
     assert payload(get(cid))["settings"] is None
+
+
+# The sponsor footer: the banner generator's second tab keeps its own object,
+# up to 12 sponsor logos as data URIs that the browser trims and reduces.
+
+FOOTER = {"v": 1, "sponsors": [{"name": "sponsor-a.png", "dataUri": "data:image/png;base64,AAAA"}]}
+
+
+def full_footer():
+    """12 sponsors at the size the browser reduces them to, with long names."""
+    prefix = "data:image/webp;base64,"
+    return {"v": 1, "sponsors": [
+        {"name": f"{i:02d}" + "n" * 76 + ".png",
+         "dataUri": prefix + "A" * (78_000 - len(prefix))}
+        for i in range(12)]}
+
+
+def test_the_sponsor_footer_is_a_tool_that_keeps_settings(table, blobs):
+    assert "bannerfooter" in fa.TOOL_SETTINGS_TOOLS
+    cid = create_competition()["id"]
+    response = get(cid, tool="bannerfooter")
+    assert response.status_code == 200
+    assert payload(response) == {"tool": "bannerfooter", "settings": None, "updatedUtc": ""}
+
+
+def test_sponsor_footer_settings_read_back_from_their_own_blob(table, blobs):
+    cid = create_competition()["id"]
+    saved = put(cid, FOOTER, tool="bannerfooter")
+    assert saved.status_code == 200
+    assert payload(saved)["settings"] == FOOTER
+
+    got = payload(get(cid, tool="bannerfooter"))
+    assert (got["tool"], got["settings"]) == ("bannerfooter", FOOTER)
+    assert got["updatedUtc"]
+    assert json.loads(blobs.blobs[f"{cid}/settings/bannerfooter.json"].data) == FOOTER
+
+
+def test_the_banner_and_its_sponsor_footer_are_saved_independently(table, blobs):
+    cid = create_competition()["id"]
+    put(cid)
+    banner_blob = blobs.blobs[f"{cid}/settings/banner.json"].data
+    put(cid, FOOTER, tool="bannerfooter")
+    assert blobs.blobs[f"{cid}/settings/banner.json"].data == banner_blob
+
+    put(cid, {"v": 1, "title": "SPRING"})
+    assert payload(get(cid, tool="bannerfooter"))["settings"] == FOOTER
+    assert payload(get(cid))["settings"] == {"v": 1, "title": "SPRING"}
+
+
+def test_a_full_sponsor_footer_fits_under_the_cap(table, blobs):
+    footer = full_footer()
+    body = json.dumps({"settings": footer}).encode("utf-8")
+    assert len(body) < fa.TOOL_SETTINGS_MAX_BYTES
+
+    cid = create_competition()["id"]
+    response = put(cid, footer, tool="bannerfooter")
+    assert response.status_code == 200
+    assert payload(get(cid, tool="bannerfooter"))["settings"] == footer
+
+
+def test_sponsor_footer_settings_stay_out_of_the_file_pool(table, blobs):
+    cid = create_competition()["id"]
+    put(cid, FOOTER, tool="bannerfooter")
+    files = payload(fa._list_competition_files(make_request(
+        "GET", route_params={"id": cid})))["files"]
+    assert files == []
+
+
+def test_purge_removes_both_the_banner_and_its_sponsor_footer(table, blobs):
+    cid = create_competition()["id"]
+    put(cid)
+    put(cid, FOOTER, tool="bannerfooter")
+    deleted, ok = fa._delete_competition_blobs(blobs, cid)
+    assert ok and deleted == 2
+    assert not [n for n in blobs.blobs if n.startswith(f"{cid}/")]
+    assert payload(get(cid))["settings"] is None
+    assert payload(get(cid, tool="bannerfooter"))["settings"] is None

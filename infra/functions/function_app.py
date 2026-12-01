@@ -402,7 +402,7 @@ INACTIVE_USER_DAYS = 365
 # and site/public/tietosuoja/ (pinned by tests/test_legal_versions.py): bump
 # both here and in the pages whenever a document changes in substance.
 TERMS_VERSION = "2026-10-23"
-PRIVACY_VERSION = "2026-11-25"
+PRIVACY_VERSION = "2026-12-02"
 _LEGAL_VERSION_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # The legacy e-mail claim (_claim_legacy_competitions) only ever considers
 # competitions created before this instant: the rollout of the access model.
@@ -441,8 +441,11 @@ HOVTP_ACCEPT_DAYS = (1, 2, 3, 7)
 POOL_MAX_FILE_SIZE = 50 * 1024 * 1024
 
 # Tools that may keep a settings object on a competition, and its size cap
-# (the banner generator's includes an uploaded club logo as a data URI).
-TOOL_SETTINGS_TOOLS = frozenset({"banner"})
+# (the banner generator's includes an uploaded club logo as a data URI;
+# "bannerfooter" is the banner generator's sponsor footer: up to 12 sponsor
+# logos as data URIs, which the browser trims and reduces so that they fit
+# the cap).
+TOOL_SETTINGS_TOOLS = frozenset({"banner", "bannerfooter"})
 TOOL_SETTINGS_MAX_BYTES = 1024 * 1024
 MAX_FILENAME_LENGTH = 200
 MAX_SOURCE_TOOL_LENGTH = 40

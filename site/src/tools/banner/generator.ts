@@ -1,7 +1,9 @@
 /**
- * Competition Banner Generator — fully client-side SVG/raster generator for
- * Skating Finland competition banners (1200×120) plus an optional Sportity
- * 4:3 image (1600×1200).
+ * Competition Banner Generator, "Header banner" tab — fully client-side
+ * SVG/raster generator for Skating Finland competition banners (1200×120)
+ * plus an optional Sportity 4:3 image (1600×1200). The page around it (title,
+ * tabs) is `page.ts`; the sponsor footer tab is `footer.ts`; the download
+ * helpers shared by both are `export.ts`.
  *
  * The SVG geometry is a verbatim port of the proven working draft; only the
  * plumbing around it (typed state, asset loading, DOM wiring) is new.
@@ -34,6 +36,7 @@ import {
   type ClubChoice,
   type ClubEntry,
 } from './settings.js';
+import { canvasToBlob, canvasToBmp, save, slugify } from './export.js';
 
 /* ── Asset + tuning constants ── */
 const RALEWAY_URL = '/tools/banner/assets/raleway.woff2';
@@ -48,8 +51,6 @@ const SPORTITY_H = 1200;
 
 /** Grace period after `img.decode()` so the embedded webfont is really applied */
 const RENDER_SETTLE_MS = 150;
-/** Object URLs for downloads are revoked lazily so the browser can start the save */
-const DOWNLOAD_REVOKE_MS = 5000;
 /** Quiet time after the last change before it is saved to the competition */
 const SAVE_DELAY_MS = 800;
 /** A dropped raster logo too large to remember is scaled to fit this box */
@@ -106,26 +107,17 @@ function escAttr(s: string): string {
    Page markup
    ════════════════════════════════════════════════════════════════ */
 
-/** The generator page (everything below the site nav) */
-export function renderGeneratorPage(): string {
+/** The "Header banner" tab panel's content (the page header is `page.ts`) */
+export function renderHeaderPanel(): string {
   const initial = basePrefill(getActiveCompetition());
   const { titleSize, dateVenueSize, categoriesSize } = SIZE_RANGES;
   return `
-    <main class="auth-main banner-main">
-      <header class="banner-header reveal reveal-1">
-        <span class="micro-label">Tools</span>
-        <h1>Competition Banner Generator</h1>
-        <p class="banner-lead">
-          Fill in the event details, add your club logo and download a ready-made
-          competition banner — everything is generated right here in your browser.
-        </p>
-        <div class="banner-memory">
-          <p class="banner-memory-status" id="memoryStatus" aria-live="polite"></p>
-          <button type="button" class="btn btn-secondary btn-sm hidden" id="btnRefill">
-            Fill in from competition
-          </button>
-        </div>
-      </header>
+      <div class="banner-memory reveal reveal-2">
+        <p class="banner-memory-status" id="memoryStatus" aria-live="polite"></p>
+        <button type="button" class="btn btn-secondary btn-sm hidden" id="btnRefill">
+          Fill in from competition
+        </button>
+      </div>
 
       <div class="banner-sticky reveal reveal-2">
         <section class="card banner-preview-card">
@@ -241,7 +233,6 @@ export function renderGeneratorPage(): string {
           </div>
         </section>
       </div>
-    </main>
   `;
 }
 
@@ -348,21 +339,7 @@ function refresh(): void {
 
 /** Slugified base file name, derived from the banner title */
 function fileName(): string {
-  return input('title').value
-    .toLowerCase()
-    .replace(/[^a-z0-9äö]+/gi, '_')
-    .replace(/^_|_$/g, '') + '_evt_header';
-}
-
-function save(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_REVOKE_MS);
+  return slugify(input('title').value) + '_evt_header';
 }
 
 /** Rasterize an SVG string onto a canvas of the given size */
@@ -385,54 +362,6 @@ async function renderCanvas(svg: string, width: number, height: number): Promise
   } finally {
     URL.revokeObjectURL(url);
   }
-}
-
-function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Canvas export failed'))),
-      type,
-      quality
-    );
-  });
-}
-
-/** Hand-built 24 bpp BMP writer (canvas has no native BMP encoder) */
-function canvasToBmp(canvas: HTMLCanvasElement): Blob {
-  const w = canvas.width;
-  const h = canvas.height;
-  const ctx = canvas.getContext('2d')!;
-  const data = ctx.getImageData(0, 0, w, h).data;
-
-  const rowSize = w * 3 + ((4 - ((w * 3) % 4)) % 4);
-  const size = 54 + rowSize * h;
-  const buffer = new ArrayBuffer(size);
-  const view = new DataView(buffer);
-  const bytes = new Uint8Array(buffer);
-
-  view.setUint8(0, 0x42); // 'B'
-  view.setUint8(1, 0x4d); // 'M'
-  view.setUint32(2, size, true);
-  view.setUint32(10, 54, true);   // pixel data offset
-  view.setUint32(14, 40, true);   // DIB header size
-  view.setInt32(18, w, true);
-  view.setInt32(22, h, true);
-  view.setUint16(26, 1, true);    // planes
-  view.setUint16(28, 24, true);   // bits per pixel
-  view.setUint32(34, rowSize * h, true);
-
-  let p = 54;
-  for (let y = h - 1; y >= 0; y--) { // BMP rows are stored bottom-up
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      bytes[p++] = data[i + 2]; // B
-      bytes[p++] = data[i + 1]; // G
-      bytes[p++] = data[i];     // R
-    }
-    p += rowSize - w * 3; // row padding
-  }
-
-  return new Blob([buffer], { type: 'image/bmp' });
 }
 
 async function downloadPng(): Promise<void> {
