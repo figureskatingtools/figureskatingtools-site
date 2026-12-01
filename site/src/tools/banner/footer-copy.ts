@@ -62,9 +62,9 @@ export function openCopySponsorsDialog(opts: CopySponsorsOptions): CopySponsorsD
           <option value="">Loading your competitions…</option>
         </select>
       </div>
-      <div class="copy-result" aria-live="polite">
-        <p class="copy-status" data-copy-status></p>
-        <ul class="copy-thumbs hidden" data-copy-thumbs aria-hidden="true"></ul>
+      <div class="copy-result">
+        <p class="copy-status" data-copy-status aria-live="polite"></p>
+        <ul class="copy-thumbs hidden" data-copy-thumbs aria-label="Sponsor logos saved for that competition"></ul>
       </div>
     </div>
     <div class="banner-dialog-actions">
@@ -115,6 +115,11 @@ export function openCopySponsorsDialog(opts: CopySponsorsOptions): CopySponsorsD
       const li = document.createElement('li');
       li.className = 'copy-thumb';
       li.title = s.name;
+      // The picture says whose logo it is only to the eye: the name goes with it
+      const name = document.createElement('span');
+      name.className = 'banner-sr-only';
+      name.textContent = s.name;
+      li.appendChild(name);
       // Shown only once decodeLogo has accepted it (a validated PNG/JPEG data
       // URI of a size this tool stores); anything else leaves the place empty
       void decodeLogo(s.dataUri).then((img) => {

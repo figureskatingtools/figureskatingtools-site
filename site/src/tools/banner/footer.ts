@@ -160,7 +160,8 @@ export function renderFooterPanel(): string {
           <div class="banner-previews">
             <figure class="banner-preview banner-preview--wide">
               <div class="footer-preview-frame">
-                <canvas id="footerPreview" width="${FOOTER_WIDTH * PREVIEW_SCALE}" height="${FOOTER_HEIGHT * PREVIEW_SCALE}" role="img" aria-label="Sponsor footer preview — no logos yet"></canvas>
+                <canvas id="footerPreview" width="${FOOTER_WIDTH * PREVIEW_SCALE}" height="${FOOTER_HEIGHT * PREVIEW_SCALE}" role="img" aria-label="Sponsor footer preview — no logos yet" aria-describedby="footerPreviewDesc"></canvas>
+                <p class="banner-sr-only" id="footerPreviewDesc"></p>
                 <p class="footer-preview-hint" id="footerPreviewHint">${EMPTY_HINT}</p>
               </div>
               <figcaption id="footerCaption">Footer · 1200 × 120 · 1 row</figcaption>
@@ -306,7 +307,28 @@ function renderPreview(): void {
       ? 'Sponsor footer preview — no logos yet'
       : `Sponsor footer preview: ${n} ${n === 1 ? 'logo' : 'logos'} in ${rows}`,
   );
+  el<HTMLElement>('footerPreviewDesc').textContent = previewDescription(layout);
   el<HTMLElement>('footerPreviewHint').classList.toggle('hidden', state.sponsors.length > 0);
+}
+
+/**
+ * The picture in words, for a screen reader: whose logos are drawn, in which
+ * order and row, which are larger, and which could not be drawn at all.
+ */
+function previewDescription(layout: FooterLayout): string {
+  const drawn = drawable();
+  const label = (i: number) => drawn[i].sponsor.name + (drawn[i].sponsor.main === true ? ' (main sponsor)' : '');
+  const rowNames = (row: 0 | 1) => layout.boxes.map((box, i) => (box.row === row ? label(i) : '')).filter(Boolean);
+  const parts: string[] = [];
+  if (drawn.length > 0) {
+    parts.push(layout.rows === 1
+      ? `Left to right: ${rowNames(0).join(', ')}.`
+      : `Top row, left to right: ${rowNames(0).join(', ')}. Bottom row: ${rowNames(1).join(', ')}.`);
+    if (state.accent) parts.push('An accent line runs along the top edge.');
+  }
+  const missing = state.sponsors.length - drawn.length;
+  if (missing > 0) parts.push(`${missing} ${missing === 1 ? 'logo is' : 'logos are'} left out because ${missing === 1 ? 'it' : 'they'} could not be displayed.`);
+  return parts.join(' ');
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -412,10 +434,14 @@ function renderTiles(): void {
     updateTile(li, sponsor, i, state.sponsors.length);
     return li;
   });
-  // Re-ordering only when the order changed keeps thumbnails and focus steady
-  const children = list.children;
-  const same = children.length === items.length && items.every((li, i) => children[i] === li);
-  if (!same) list.replaceChildren(...items);
+  // Only what changed is touched: a tile that stays where it is is never taken
+  // out of the document, so its thumbnail does not flicker and a control in it
+  // keeps the keyboard focus while other logos land (a batch adds them one by one)
+  const keep = new Set<Element>(items);
+  for (const child of Array.from(list.children)) if (!keep.has(child)) child.remove();
+  items.forEach((li, i) => {
+    if (list.children[i] !== li) list.insertBefore(li, list.children[i] ?? null);
+  });
   list.classList.toggle('hidden', items.length === 0);
 
   const count = el<HTMLElement>('sponsorCount');
