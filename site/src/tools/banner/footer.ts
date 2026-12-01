@@ -564,13 +564,17 @@ async function runBatch(files: File[], generation: number): Promise<void> {
   // Another competition was loaded since the files were dropped
   if (generation !== memory.generation) return;
   clearMessages();
-  const take = files.slice(0, Math.max(0, FOOTER_MAX_SPONSORS - state.sponsors.length));
-  if (files.length > take.length) addMessage(limitMessage(files.length - take.length), 'error');
-  let lateLeftOut = 0;
+  // Files are left out only once the footer is really full: one that could
+  // not be read, or was already here, takes no place from the ones after it
+  let leftOut = 0;
   try {
-    for (let i = 0; i < take.length; i++) {
-      const file = take[i];
-      setProgress(`Preparing ${i + 1} of ${take.length}…`);
+    for (let i = 0; i < files.length; i++) {
+      if (state.sponsors.length >= FOOTER_MAX_SPONSORS) {
+        leftOut = files.length - i;
+        break;
+      }
+      const file = files[i];
+      setProgress(`Preparing ${i + 1} of ${files.length}…`);
       await nextFrame();
       if (generation !== memory.generation) return;
       let logo: PreparedLogo;
@@ -588,8 +592,8 @@ async function runBatch(files: File[], generation: number): Promise<void> {
       }
       // A copy from another competition may have filled the footer meanwhile
       if (state.sponsors.length >= FOOTER_MAX_SPONSORS) {
-        lateLeftOut++;
-        continue;
+        leftOut = files.length - i;
+        break;
       }
       const sponsor: FooterSponsor = {
         id: newSponsorId(),
@@ -604,7 +608,7 @@ async function runBatch(files: File[], generation: number): Promise<void> {
       if (logo.contrast !== 'ok') addMessage(LIGHT_MESSAGES[logo.contrast](file.name), 'warning');
       render();
     }
-    if (lateLeftOut > 0) addMessage(limitMessage(lateLeftOut), 'error');
+    if (leftOut > 0) addMessage(limitMessage(leftOut), 'error');
   } finally {
     if (generation === memory.generation) {
       setProgress('');
@@ -616,9 +620,9 @@ async function runBatch(files: File[], generation: number): Promise<void> {
   }
 }
 
-/** Sponsors picked in the copy dialog: decoded first, then appended (never replacing) */
 /**
- * Append another competition's sponsors. `generation` is the load the dialog
+ * Append another competition's sponsors (decoded first, never replacing what
+ * is here). `generation` is the load the dialog
  * was opened under: a competition switched meanwhile (another tab can do it
  * under an open dialog) must not receive them.
  */
