@@ -68,7 +68,10 @@ export interface CompetitionMemory {
   readonly writable: boolean;
   /** Bumped at the start of every `load()` */
   readonly generation: number;
-  /** A save is queued or in flight */
+  /**
+   * A change has not reached the platform yet: a save is queued or in flight,
+   * or the last one failed and has not been repeated
+   */
   readonly busy: boolean;
 }
 
@@ -80,6 +83,11 @@ interface Target {
   hadSaved: boolean;
   /** The platform refused a save: `read_only`, or the competition is gone */
   refused: '' | 'read_only' | 'gone';
+  /**
+   * The last save did not land, so what is shown is newer than what is stored:
+   * `failed` may pass when tried again, `too_large` only once something is removed
+   */
+  unsaved: '' | 'failed' | 'too_large';
 }
 
 export function createCompetitionMemory<T extends object>(o: {
@@ -112,7 +120,10 @@ export function createCompetitionMemory<T extends object>(o: {
   const quoted = (c: PlatformCompetition) => `“${competitionLabel(c)}”`;
   const isWritable = (t: Target | null): t is Target =>
     !!t && !t.loadFailed && t.refused === '' && !isReadOnlyCompetition(t.competition);
-  const isBusy = () => queued || inFlight > 0;
+  /** A save is queued or on its way */
+  const isSaving = () => queued || inFlight > 0;
+  /** A change has not reached the platform: a save is under way, or the last one failed */
+  const isBusy = () => isSaving() || (isWritable(target) && target.unsaved !== '');
 
   function busyChanged(): void {
     const busy = isBusy();
@@ -121,13 +132,18 @@ export function createCompetitionMemory<T extends object>(o: {
     o.onBusyChange?.(busy);
   }
 
-  /** The status line once nothing is going on */
+  /**
+   * The status line once no save is under way. A save that did not land stays
+   * on it, with its "Try again", whatever else redraws the line meanwhile.
+   */
   function idleStatus(t: Target): void {
     const name = quoted(t.competition);
     const first = t.hadSaved ? texts.showing(name) : texts.nothingSaved(name);
     if (t.loadFailed) o.setStatus(texts.loadFailed(name), true);
     else if (t.refused === 'gone') o.setStatus(texts.gone(name), true);
     else if (t.refused === 'read_only' || isReadOnlyCompetition(t.competition)) o.setStatus(first + texts.viewOnly);
+    else if (t.unsaved === 'too_large') o.setStatus(texts.tooLarge, true);
+    else if (t.unsaved === 'failed') o.setStatus(texts.saveFailed, true, true);
     else o.setStatus(first + (t.hadSaved ? texts.autoSaved : texts.autoSavedFirst));
   }
 
@@ -135,20 +151,25 @@ export function createCompetitionMemory<T extends object>(o: {
     const code = error instanceof CompetitionApiError ? error.code : '';
     if (code === 'read_only') {
       t.refused = 'read_only';
-      idleStatus(t);
+      t.unsaved = '';
     } else if (code === 'not_found' || code === 'competition_deleted') {
       t.refused = 'gone';
-      idleStatus(t);
-    } else if (code === 'settings_too_large') {
-      o.setStatus(texts.tooLarge, true);
+      t.unsaved = '';
     } else {
-      o.setStatus(texts.saveFailed, true, true);
+      t.unsaved = code === 'settings_too_large' ? 'too_large' : 'failed';
     }
+    idleStatus(t);
   }
 
   async function load(competition: PlatformCompetition | null): Promise<void> {
     const gen = ++generation;
+    // A change the competition shown never received gets a last attempt (the
+    // load below waits for it), or is reported as lost: its state is replaced
+    const left = target;
+    if (isWritable(left) && left.unsaved === 'failed') commit();
+    else if (isWritable(left) && left.unsaved === 'too_large') o.onSaveLost?.(left.competition);
     target = null;
+    busyChanged();
     loading = competition;
     o.setEnabled(false);
     o.setStatus(competition ? texts.loading(quoted(competition)) : 'Loading…');
@@ -183,6 +204,7 @@ export function createCompetitionMemory<T extends object>(o: {
       loadFailed,
       hadSaved: saved !== null,
       refused: '',
+      unsaved: '',
     };
     loading = null;
     target = t;
@@ -197,7 +219,8 @@ export function createCompetitionMemory<T extends object>(o: {
     t.competition = next;
     // A changed role may allow saving again; a still read-only one says so itself
     if (t.refused === 'read_only') t.refused = '';
-    if (!isBusy()) idleStatus(t);
+    if (!isSaving()) idleStatus(t);
+    busyChanged();
   }
 
   function commit(): void {
@@ -239,6 +262,7 @@ export function createCompetitionMemory<T extends object>(o: {
         }
         // From here on a status line says "saved for", not "nothing saved yet"
         t.hadSaved = true;
+        t.unsaved = '';
         if (target === t && !queued) o.setStatus(texts.saved(quoted(t.competition)));
       } catch (e) {
         if (target === t) onSaveError(t, e);
