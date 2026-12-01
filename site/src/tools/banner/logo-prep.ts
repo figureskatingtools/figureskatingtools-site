@@ -15,10 +15,13 @@ import {
   FOOTER_LOGO_MAX_W,
 } from './footer-settings.js';
 import {
+  LIGHT_CUT_MIN,
   fitLogoSize,
+  lightCutShare,
   logoContrast,
   nextDownscale,
   scaleBox,
+  svgIntrinsicSize,
   trimBounds,
   type LogoContrast,
   type TrimBox,
@@ -191,19 +194,11 @@ function isSvg(file: File): boolean {
   return file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
 }
 
-/** A unitless or px length, else null */
-function svgLength(value: string | null): number | null {
-  if (!value) return null;
-  const m = /^\s*([0-9]*\.?[0-9]+(?:e[+-]?\d+)?)\s*(px)?\s*$/i.exec(value);
-  if (!m) return null;
-  const n = parseFloat(m[1]);
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
 /**
  * An SVG file as a Blob URL whose root is sized 2048 px on its long side:
  * Firefox gives an SVG without intrinsic size a natural size of 0, Chrome
- * 300 × 150 — so the size is taken from the viewBox (or width/height) here.
+ * 300 × 150 — so the size is worked out here (`svgIntrinsicSize`: the file's
+ * own width and height, else its viewBox) and only scaled, never reshaped.
  */
 async function svgObjectUrl(file: File): Promise<{ url: string; sized: boolean }> {
   let text: string;
@@ -218,26 +213,20 @@ async function svgObjectUrl(file: File): Promise<{ url: string; sized: boolean }
     throw new LogoPrepError('unreadable');
   }
 
-  let w: number | null = null;
-  let h: number | null = null;
-  const viewBox = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
-  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
-    w = viewBox[2];
-    h = viewBox[3];
-  } else {
-    w = svgLength(root.getAttribute('width'));
-    h = svgLength(root.getAttribute('height'));
-    if (w !== null && h !== null) root.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  }
-
-  const sized = w !== null && h !== null;
-  if (w !== null && h !== null) {
-    const s = SVG_RENDER_PX / Math.max(w, h);
-    root.setAttribute('width', String(Math.max(1, Math.round(w * s))));
-    root.setAttribute('height', String(Math.max(1, Math.round(h * s))));
+  const size = svgIntrinsicSize(
+    root.getAttribute('width'),
+    root.getAttribute('height'),
+    root.getAttribute('viewBox'),
+  );
+  if (size) {
+    // Without a viewBox a resized root would crop the drawing, not scale it
+    if (!size.viewBox) root.setAttribute('viewBox', `0 0 ${size.w} ${size.h}`);
+    const s = SVG_RENDER_PX / Math.max(size.w, size.h);
+    root.setAttribute('width', String(Math.max(1, Math.round(size.w * s))));
+    root.setAttribute('height', String(Math.max(1, Math.round(size.h * s))));
   }
   const svg = new XMLSerializer().serializeToString(doc);
-  return { url: URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), sized };
+  return { url: URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), sized: size !== null };
 }
 
 /** Accept anything that says it is an image, or is named like one */
@@ -294,12 +283,16 @@ export async function prepareLogo(file: File): Promise<PreparedLogo> {
     const ah = Math.max(1, Math.round(sh * a));
     const analysis = makeCanvas(aw, ah);
     let box: TrimBox | null;
+    /** The share of the logo's visible pixels the trim cuts away (light artwork) */
+    let cutShare = 0;
     try {
       const actx = context2d(analysis, true);
       actx.imageSmoothingEnabled = true;
       actx.imageSmoothingQuality = 'high';
       actx.drawImage(img, 0, 0, aw, ah);
-      box = trimBounds(pixelsOf(actx, aw, ah), aw, ah);
+      const pixels = pixelsOf(actx, aw, ah);
+      box = trimBounds(pixels, aw, ah);
+      if (box) cutShare = lightCutShare(pixels, aw, ah, box);
     } finally {
       release(analysis);
     }
@@ -352,11 +345,14 @@ export async function prepareLogo(file: File): Promise<PreparedLogo> {
 
     // 8. Adopt exactly what is stored
     const image = await decodeLogo(dataUri);
+    // What is left may look fine while a light part of the logo was cut away
+    // with the margins: that is said too (now — the stored copy cannot tell)
+    const shown = contrast ?? 'ok';
     return {
       dataUri,
       w: image.naturalWidth,
       h: image.naturalHeight,
-      contrast: contrast ?? 'ok',
+      contrast: shown === 'ok' && cutShare >= LIGHT_CUT_MIN ? 'partly-light' : shown,
       image,
     };
   } finally {

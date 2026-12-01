@@ -7,10 +7,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  LIGHT_CUT_MIN,
   fitLogoSize,
+  lightCutShare,
   logoContrast,
   nextDownscale,
   scaleBox,
+  svgIntrinsicSize,
+  svgLength,
   trimBounds,
 } from '../../../src/tools/banner/logo-image.js';
 
@@ -166,5 +170,81 @@ describe('logoContrast', () => {
   it('finds an invisible image light', () => {
     const img = image(10, 10, CLEAR);
     expect(logoContrast(img.data, img.width, img.height)).toBe('light');
+  });
+});
+
+describe('lightCutShare', () => {
+  it('counts light artwork the trim cuts off a transparent logo', () => {
+    // A dark symbol with a white wordmark beside it: the wordmark is outside the ink's box
+    const img = image(60, 20, CLEAR).rect(4, 4, 12, 12, BLUE).rect(22, 6, 30, 8, WHITE);
+    const box = trimBounds(img.data, img.width, img.height)!;
+    expect(box).toEqual({ x: 3, y: 3, w: 14, h: 14 });
+    const share = lightCutShare(img.data, img.width, img.height, box);
+    expect(share).toBeCloseTo(240 / 384, 5);
+    expect(share).toBeGreaterThan(LIGHT_CUT_MIN);
+  });
+
+  it('is zero when nothing visible is cut', () => {
+    const img = image(40, 20, CLEAR).rect(5, 5, 20, 10, BLACK);
+    const box = trimBounds(img.data, img.width, img.height)!;
+    expect(lightCutShare(img.data, img.width, img.height, box)).toBe(0);
+  });
+
+  it('is zero for an opaque image: what is cut there is background', () => {
+    const img = image(40, 20, WHITE).rect(10, 5, 10, 10, BLACK);
+    const box = trimBounds(img.data, img.width, img.height)!;
+    expect(lightCutShare(img.data, img.width, img.height, box)).toBe(0);
+  });
+
+  it('is zero for an invisible image', () => {
+    const img = image(10, 10, CLEAR);
+    expect(lightCutShare(img.data, img.width, img.height, { x: 0, y: 0, w: 1, h: 1 })).toBe(0);
+  });
+});
+
+describe('svgLength', () => {
+  it('reads unitless and absolute lengths as pixels', () => {
+    expect(svgLength('120')).toBe(120);
+    expect(svgLength(' 12.5px ')).toBe(12.5);
+    expect(svgLength('1in')).toBe(96);
+    expect(svgLength('72pt')).toBe(96);
+    expect(svgLength('2pc')).toBe(32);
+    expect(svgLength('25.4mm')).toBeCloseTo(96, 6);
+    expect(svgLength('2.54CM')).toBeCloseTo(96, 6);
+    expect(svgLength('1e2')).toBe(100);
+  });
+
+  it('refuses relative, empty and odd lengths', () => {
+    for (const value of [null, '', '100%', '10em', '3ex', '0', '-5', 'auto', '10 px px', 'constructor']) {
+      expect(svgLength(value)).toBeNull();
+    }
+  });
+});
+
+describe('svgIntrinsicSize', () => {
+  it('takes the viewBox when the file gives no size', () => {
+    expect(svgIntrinsicSize(null, null, '0 0 300 100')).toEqual({ w: 300, h: 100, viewBox: true });
+    expect(svgIntrinsicSize(null, null, '10,20,300,100')).toEqual({ w: 300, h: 100, viewBox: true });
+    expect(svgIntrinsicSize('100%', '100%', '0 0 300 100')).toEqual({ w: 300, h: 100, viewBox: true });
+  });
+
+  it('lets width and height set the shape, also against the viewBox', () => {
+    // preserveAspectRatio decides how a square drawing fills a 300 × 100 picture: the picture stays 3:1
+    expect(svgIntrinsicSize('300', '100', '0 0 100 100')).toEqual({ w: 300, h: 100, viewBox: true });
+    expect(svgIntrinsicSize('210mm', '297mm', null)).toEqual({ w: (210 * 96) / 25.4, h: (297 * 96) / 25.4, viewBox: false });
+  });
+
+  it('falls back to the viewBox when only one side is given', () => {
+    expect(svgIntrinsicSize('600', null, '0 0 300 100')).toEqual({ w: 300, h: 100, viewBox: true });
+  });
+
+  it('says a bad viewBox is not one', () => {
+    expect(svgIntrinsicSize('40', '20', '0 0 0 100')).toEqual({ w: 40, h: 20, viewBox: false });
+    expect(svgIntrinsicSize('40', '20', 'none')).toEqual({ w: 40, h: 20, viewBox: false });
+  });
+
+  it('gives null when the file says nothing usable', () => {
+    expect(svgIntrinsicSize(null, null, null)).toBeNull();
+    expect(svgIntrinsicSize('50%', '10', '0 0 -1 5')).toBeNull();
   });
 });

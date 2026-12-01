@@ -35,6 +35,13 @@ const LIGHT_SHARE = 0.9;
 const PARTLY_LIGHT_SHARE = 0.5;
 /** An opaque logo with less dark than this share is all background */
 const OPAQUE_DARK_SHARE = 0.005;
+/** A trim that cuts away this share of a logo's visible pixels is worth a warning */
+export const LIGHT_CUT_MIN = 0.03;
+
+/** CSS pixels per SVG length unit (unitless = user units = px) */
+const SVG_UNIT_PX = new Map<string, number>([
+  ['', 1], ['px', 1], ['pt', 96 / 72], ['pc', 16], ['mm', 96 / 25.4], ['cm', 96 / 2.54], ['in', 96],
+]);
 
 /** One channel composited on white */
 function onWhite(c: number, a: number): number {
@@ -85,6 +92,59 @@ export function trimBounds(data: Pixels, width: number, height: number): TrimBox
   }
   if (ink) return padded(ink[0], ink[1], ink[2], ink[3], width, height);
   if (visible && transparent) return padded(visible[0], visible[1], visible[2], visible[3], width, height);
+  return null;
+}
+
+/**
+ * How much of a logo the trim throws away: the share of its visible pixels
+ * outside `box`. Outside the ink's box every visible pixel is near-white — in
+ * an image with transparency that is artwork (a white wordmark beside a dark
+ * symbol), which vanishes on the white footer and is cut with the margins. An
+ * opaque image gives 0: what is cut there is its background.
+ */
+export function lightCutShare(data: Pixels, width: number, height: number, box: TrimBox): number {
+  let visible = 0;
+  let outside = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] <= TRIM_ALPHA_MIN) continue;
+      visible++;
+      if (x < box.x || x >= box.x + box.w || y < box.y || y >= box.y + box.h) outside++;
+    }
+  }
+  if (visible === 0 || visible >= width * height * OPAQUE_SHARE) return 0;
+  return outside / visible;
+}
+
+/** An SVG length in CSS pixels: unitless or an absolute unit, else null (%, em, …) */
+export function svgLength(value: string | null): number | null {
+  if (!value) return null;
+  const m = /^\s*([0-9]*\.?[0-9]+(?:e[+-]?\d+)?)\s*([a-z%]*)\s*$/i.exec(value);
+  if (!m) return null;
+  const unit = SVG_UNIT_PX.get(m[2].toLowerCase());
+  if (unit === undefined) return null;
+  const n = parseFloat(m[1]) * unit;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * The size an SVG picture has by its own account, from its root attributes:
+ * `width` and `height` when both are absolute lengths — they, not the viewBox,
+ * give the picture its shape (the two can differ, and `preserveAspectRatio`
+ * then says how the drawing fills it) — else the viewBox. `viewBox` tells
+ * whether a usable one exists. Null when the file says nothing usable.
+ */
+export function svgIntrinsicSize(
+  width: string | null,
+  height: string | null,
+  viewBox: string | null,
+): { w: number; h: number; viewBox: boolean } | null {
+  const box = (viewBox ?? '').trim().split(/[\s,]+/).map(Number);
+  const hasBox = box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
+  const w = svgLength(width);
+  const h = svgLength(height);
+  if (w !== null && h !== null) return { w, h, viewBox: hasBox };
+  if (hasBox) return { w: box[2], h: box[3], viewBox: true };
   return null;
 }
 
