@@ -28,6 +28,13 @@ import {
 const MAX_BODY_CHARS = 1_000_000;
 /** Browsers refuse `keepalive` bodies over 64 kB */
 const KEEPALIVE_MAX_CHARS = 60_000;
+/** Before the one extra attempt at a save whose competition is no longer shown */
+const RETRY_DELAY_MS = 1500;
+
+/** The platform said no (view-only, gone, too large): trying again cannot help */
+function isRefusal(error: unknown): boolean {
+  return error instanceof CompetitionApiError && error.status >= 400 && error.status < 500;
+}
 
 /** Every status line the helper shows; `name` is the quoted competition label */
 export interface MemoryTexts {
@@ -85,6 +92,11 @@ export function createCompetitionMemory<T extends object>(o: {
   setEnabled(enabled: boolean): void;
   setStatus(text: string, isError?: boolean, retry?: boolean): void;
   onBusyChange?(busy: boolean): void;
+  /**
+   * A save failed after another competition began to load: its status line and
+   * "Try again" are no longer this competition's, so the loss is reported here.
+   */
+  onSaveLost?(competition: PlatformCompetition): void;
 }): CompetitionMemory {
   const texts = o.texts;
   let target: Target | null = null;
@@ -212,14 +224,25 @@ export function createCompetitionMemory<T extends object>(o: {
         if (chars > MAX_BODY_CHARS) {
           throw new CompetitionApiError(413, 'Settings too large', 'settings_too_large');
         }
-        await saveToolSettings(t.competition.id, o.tool, { ...settings }, {
+        const send = () => saveToolSettings(t.competition.id, o.tool, { ...settings }, {
           keepalive: chars < KEEPALIVE_MAX_CHARS,
         });
+        try {
+          await send();
+        } catch (e) {
+          // Another competition is being loaded (it waits for this save): there
+          // will be no "Try again" for this one, so a failure that may pass
+          // gets one more attempt before the state shown is replaced
+          if (target === t || isRefusal(e)) throw e;
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+          await send();
+        }
         // From here on a status line says "saved for", not "nothing saved yet"
         t.hadSaved = true;
         if (target === t && !queued) o.setStatus(texts.saved(quoted(t.competition)));
       } catch (e) {
         if (target === t) onSaveError(t, e);
+        else o.onSaveLost?.(t.competition);
       } finally {
         inFlight--;
         busyChanged();

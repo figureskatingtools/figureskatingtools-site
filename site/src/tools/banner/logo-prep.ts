@@ -8,7 +8,12 @@
  * loaded through `Image` elements with object URLs and data URIs only.
  */
 
-import { FOOTER_DATA_URI_RE, FOOTER_LOGO_MAX_CHARS } from './footer-settings.js';
+import {
+  FOOTER_DATA_URI_RE,
+  FOOTER_LOGO_MAX_CHARS,
+  FOOTER_LOGO_MAX_H,
+  FOOTER_LOGO_MAX_W,
+} from './footer-settings.js';
 import {
   fitLogoSize,
   logoContrast,
@@ -151,9 +156,18 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** A saved logo (PNG/JPEG data URI) as an image */
-export function decodeLogo(dataUri: string): Promise<HTMLImageElement> {
-  return loadImage(dataUri);
+/**
+ * A saved logo (PNG/JPEG data URI) as an image. Whatever this tool stores
+ * fits the logo box, so a larger one was not made here — and a small file can
+ * claim dimensions whose canvas would take gigabytes. It is refused before
+ * anything draws it (the caller shows it as a logo that cannot be displayed).
+ */
+export async function decodeLogo(dataUri: string): Promise<HTMLImageElement> {
+  const img = await loadImage(dataUri);
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (!w || !h || w > FOOTER_LOGO_MAX_W || h > FOOTER_LOGO_MAX_H) throw new LogoPrepError('unreadable');
+  return img;
 }
 
 /** How a decoded logo shows on white — for logos loaded from saved settings */

@@ -330,10 +330,11 @@ function buildTile(sponsor: FooterSponsor): HTMLLIElement {
 
   const thumb = document.createElement('div');
   thumb.className = 'sponsor-thumb';
+  // The thumbnail gets its source in updateTile, once the logo is known to be
+  // drawable: one refused by decodeLogo is never handed to the browser
   const img = document.createElement('img');
   img.alt = '';
   img.draggable = false;
-  img.src = sponsor.dataUri;
   const broken = document.createElement('span');
   broken.className = 'sponsor-broken hidden';
   broken.textContent = BROKEN_LOGO;
@@ -379,7 +380,9 @@ function updateTile(li: HTMLLIElement, sponsor: FooterSponsor, index: number, co
   li.classList.toggle('sponsor-tile--main', sponsor.main === true);
   li.classList.toggle('sponsor-tile--broken', broken);
   li.draggable = uiEnabled;
-  li.querySelector('img')!.classList.toggle('hidden', broken);
+  const img = li.querySelector('img')!;
+  if (view && !broken && img.getAttribute('src') !== sponsor.dataUri) img.src = sponsor.dataUri;
+  img.classList.toggle('hidden', broken);
   li.querySelector('.sponsor-broken')!.classList.toggle('hidden', !broken);
 
   const check = li.querySelector<HTMLInputElement>('input[data-act="main"]')!;
@@ -944,6 +947,9 @@ export function initFooter(): { activate(): void } {
     setEnabled,
     setStatus,
     onBusyChange: () => updateUnloadGuard(),
+    onSaveLost: (competition) => {
+      addMessage(`Your last change to “${competitionLabel(competition)}” couldn't be saved.`, 'error');
+    },
   });
 
   bindDropZone();

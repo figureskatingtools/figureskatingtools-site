@@ -23,6 +23,7 @@ import {
   type FooterSettings,
   type FooterSponsor,
 } from './footer-settings.js';
+import { decodeLogo } from './logo-prep.js';
 
 export interface CopySponsorsOptions {
   /** Focus returns here when the dialog closes */
@@ -114,10 +115,14 @@ export function openCopySponsorsDialog(opts: CopySponsorsOptions): CopySponsorsD
       const li = document.createElement('li');
       li.className = 'copy-thumb';
       li.title = s.name;
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = s.dataUri; // validated PNG/JPEG data URI
-      li.appendChild(img);
+      // Shown only once decodeLogo has accepted it (a validated PNG/JPEG data
+      // URI of a size this tool stores); anything else leaves the place empty
+      void decodeLogo(s.dataUri).then((img) => {
+        img.alt = '';
+        li.appendChild(img);
+      }, () => {
+        li.classList.add('copy-thumb--broken');
+      });
       return li;
     }));
     thumbs.classList.toggle('hidden', sponsors.length === 0);
