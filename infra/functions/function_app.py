@@ -88,6 +88,9 @@ competition with, else null with only the masked hint ("a•••@club.fi").
 
     timer  retention_sweep (03:00 UTC)  -> purges every competition past its
                                            deletionDate (see "Retention" below)
+    timer  daily_check (04:30 UTC)      -> GETs each DAILY_CHECK_TARGETS URL, one
+                                           "Daily check: {json}" log line per
+                                           target (see "Daily check" below)
 
     GET    /api/competitions/{id}/files          -> 200 {"files": [FileInfo, ...]}
     POST   /api/competitions/{id}/files          -> 201 FileInfo
@@ -272,6 +275,23 @@ Admin log — table `adminlog` (ADMIN_LOG_TABLE), written only by this app:
 
 Inverted ticks make ascending RowKey order newest first. Written after the
 action succeeded, best effort: a failed write is logged, never rolled back.
+
+Daily check — the `daily_check` timer (04:30 UTC, after this app's 03:00 sweep
+and the tools' 04:00 ones) GETs every URL in DAILY_CHECK_TARGETS (app setting,
+Bicep-owned: a JSON list of {"name": "<[a-z0-9-]{1,40}>", "url": "https://…"};
+invalid entries are skipped with a "Daily check config: …" warning). No
+redirects are followed and TLS is verified; HTTP 200 on any of
+DAILY_CHECK_ATTEMPTS tries is a pass. One line per target and run, the shape an
+Azure Monitor log alert parses — keep it:
+
+    Daily check: {"attempts":1,"ms":142,"ok":true,"reason":null,"status":200,"target":"site"}
+    Daily check: {"attempts":3,"ms":20003,"ok":false,"reason":"timeout","status":null,"target":"site"}
+
+(info, then warning; compact JSON, sorted keys.)
+
+`reason` is a machine word: http_<status>, redirect, timeout, tls, dns,
+connect or error. Failures are warnings, not errors: the error-level alert must
+not report them twice. Only a crashed check logs an error.
 """
 
 import hmac
@@ -280,14 +300,18 @@ import json
 import logging
 import os
 import re
+import socket
+import ssl
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 import azure.functions as func
 from azure.core import MatchConditions
@@ -365,6 +389,17 @@ _MAX_TICKS = 3155378975999999999
 _TICKS_EPOCH = datetime(1, 1, 1, tzinfo=timezone.utc)
 _ADMIN_LOG_KEY_RE = re.compile(r"^[0-9a-f_]{1,80}$")
 _DELETION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T00:00:00Z)?$")
+
+# ── daily check (reachability) ──
+# The log alert matches this exact prefix followed by "{": keep both.
+DAILY_CHECK_LOG_PREFIX = "Daily check: "
+DAILY_CHECK_ATTEMPTS = 3
+# Flex Consumption cold starts take 3–7 s; 10 s between tries covers one.
+DAILY_CHECK_RETRY_SECONDS = 10
+DAILY_CHECK_TIMEOUT_SECONDS = 20
+DAILY_CHECK_USER_AGENT = "fs-platform-daily-check"
+# Always used with fullmatch (see _GUID_RE).
+_DAILY_CHECK_NAME_RE = re.compile(r"[a-z0-9-]{1,40}")
 
 # ── users and access ──
 USERS_TABLE_DEFAULT = "users"
@@ -3815,6 +3850,159 @@ def _sweep_registry(now: datetime, purge_enabled: bool) -> dict:
     return summary
 
 
+# ── daily check ───────────────────────────────────────────────────────────────
+# A once-a-day "is everything still reachable" GET of each public endpoint
+# (see the module docstring). The targets come from Bicep, never from a user;
+# the URLs are never logged (a query string could carry a key).
+
+def _daily_check_url_ok(url) -> bool:
+    """An absolute https:// URL with a host, nothing urllib would trip over."""
+    if not isinstance(url, str) or not url or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
+                                                  for ch in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        parts.port  # raises ValueError for a malformed port
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
+def _daily_check_targets() -> list[dict]:
+    """DAILY_CHECK_TARGETS -> [{"name", "url"}, ...]. Unset or empty -> [].
+    Invalid JSON or a non-list ignores the whole setting; an invalid entry or a
+    repeated name (the first one wins) only that entry — each with one warning
+    that does NOT start with the alert's "Daily check: {" prefix."""
+    raw = (os.environ.get("DAILY_CHECK_TARGETS") or "").strip()
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        logging.warning("Daily check config: DAILY_CHECK_TARGETS is not valid JSON; "
+                        "no targets checked")
+        return []
+    if not isinstance(parsed, list):
+        logging.warning("Daily check config: DAILY_CHECK_TARGETS is not a JSON list; "
+                        "no targets checked")
+        return []
+
+    targets, seen = [], set()
+    for index, entry in enumerate(parsed):
+        if not isinstance(entry, dict):
+            logging.warning(f"Daily check config: ignoring target #{index}: not an object")
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not _DAILY_CHECK_NAME_RE.fullmatch(name):
+            logging.warning(f"Daily check config: ignoring target #{index}: "
+                            "name must match [a-z0-9-]{1,40}")
+            continue
+        if not _daily_check_url_ok(entry.get("url")):
+            logging.warning(f"Daily check config: ignoring target '{name}': "
+                            "url is not an absolute https:// URL")
+            continue
+        if name in seen:
+            logging.warning(f"Daily check config: ignoring target '{name}': duplicate name")
+            continue
+        seen.add(name)
+        targets.append({"name": name, "url": entry["url"]})
+    return targets
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """A 3xx is a finding, not a hop: returning None makes urllib raise the
+    3xx as an HTTPError instead of following it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _daily_check_opener() -> urllib.request.OpenerDirector:
+    # The default HTTPS handler verifies certificates against the system store.
+    return urllib.request.build_opener(_RefuseRedirects)
+
+
+def _daily_check_failure(error: BaseException) -> str:
+    """A transport error -> its machine word. ssl first: SSLError is an
+    OSError; timeout before dns/connect: TimeoutError is one too."""
+    if isinstance(error, ssl.SSLError):  # incl. SSLCertVerificationError
+        return "tls"
+    if isinstance(error, TimeoutError):  # socket.timeout is TimeoutError
+        return "timeout"
+    if isinstance(error, socket.gaierror):
+        return "dns"
+    if isinstance(error, OSError):
+        return "connect"
+    return "error"
+
+
+def _daily_check_fetch(url: str) -> tuple[int | None, str | None]:
+    """One GET. -> (HTTP status or None, None on a 200 else the machine word).
+    Never raises; reads no body."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": DAILY_CHECK_USER_AGENT}, method="GET")
+    try:
+        with _daily_check_opener().open(request, timeout=DAILY_CHECK_TIMEOUT_SECONDS) as response:
+            status = response.status
+    except urllib.error.HTTPError as e:
+        status = e.code
+        e.close()
+    except urllib.error.URLError as e:
+        reason = e.reason
+        return None, (_daily_check_failure(reason) if isinstance(reason, BaseException)
+                      else "error")
+    except Exception as e:
+        return None, _daily_check_failure(e)
+
+    if status == 200:
+        return 200, None
+    if isinstance(status, int) and 300 <= status < 400:
+        return status, "redirect"
+    return status, f"http_{status}"
+
+
+def _run_daily_check(targets: list[dict], fetch, sleep, clock=time.monotonic) -> list[dict]:
+    """Check every target in turn: up to DAILY_CHECK_ATTEMPTS GETs,
+    DAILY_CHECK_RETRY_SECONDS apart, until one answers 200. Logs one
+    "Daily check: {json}" line per target (info if ok, else warning) and
+    returns the same dicts. `fetch(url) -> (status, reason)`, `sleep(seconds)`
+    and `clock()` are injected so the tests need neither network nor time."""
+    results = []
+    for target in targets:
+        status, reason, ms, attempts = None, "error", 0, 0
+        for attempt in range(1, DAILY_CHECK_ATTEMPTS + 1):
+            if attempt > 1:
+                sleep(DAILY_CHECK_RETRY_SECONDS)
+            attempts = attempt
+            started = clock()
+            try:
+                status, reason = fetch(target["url"])
+            except Exception:
+                status, reason = None, "error"
+            ms = max(0, int(round((clock() - started) * 1000)))
+            if status == 200 and reason is None:
+                break
+            reason = reason or (f"http_{status}" if status is not None else "error")
+        ok = status == 200 and reason is None
+        result = {"target": target["name"], "ok": ok, "status": status, "ms": ms,
+                  "attempts": attempts, "reason": None if ok else reason}
+        line = DAILY_CHECK_LOG_PREFIX + json.dumps(result, sort_keys=True, separators=(",", ":"))
+        if ok:
+            logging.info(line)
+        else:
+            logging.warning(line)
+        results.append(result)
+    return results
+
+
+def _daily_check() -> list[dict]:
+    targets = _daily_check_targets()
+    if not targets:
+        logging.info("Daily check: no targets configured")
+        return []
+    return _run_daily_check(targets, _daily_check_fetch, time.sleep)
+
+
 # ── admin: gate ───────────────────────────────────────────────────────────────
 # The router already answers 403 on /api/manage/* for non-admins, but this
 # app's hostname is public, so the gate is checked again here. Same
@@ -4943,6 +5131,19 @@ def health(req: func.HttpRequest) -> func.HttpResponse:
                    use_monitor=True)
 def retention_sweep(timer: func.TimerRequest) -> None:
     _run_retention_sweep(datetime.now(timezone.utc), _purge_enabled())
+
+
+# 04:30 UTC: after the 03:00 platform sweep and the tools' 04:00 ones, so a
+# sweep that took a backend down shows up the same morning. A failed target is
+# a warning line, never a failed invocation; only a crash in the check itself
+# logs an error (and so alerts on its own).
+@app.timer_trigger(schedule="0 30 4 * * *", arg_name="timer", run_on_startup=False,
+                   use_monitor=True)
+def daily_check(timer: func.TimerRequest) -> None:
+    try:
+        _daily_check()
+    except Exception:
+        logging.exception("Daily check: unexpected error")
 
 
 # The FSM ingest is NOT here: FSM pushes over HOVTP to its own Function App,

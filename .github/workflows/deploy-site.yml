@@ -155,6 +155,12 @@ jobs:
           # App role External ID users need; without it the router sends them
           # to /no-access/. Unset = Site.Access.
           EXTERNAL_ACCESS_ROLE: ${{ vars.EXTERNAL_ACCESS_ROLE }}
+          # Monitoring (infra/MONITORING.md). ALERT_EMAIL is where alerts are
+          # mailed: set on prod only, unset = rules fire but nobody is mailed.
+          # AVAILABILITY_TESTS_ENABLED switches the per-run-billed 15-minute
+          # tests: unset = the bicepparam default (prod on, test off).
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          AVAILABILITY_TESTS_ENABLED: ${{ vars.AVAILABILITY_TESTS_ENABLED }}
         run: |
           set -euo pipefail
           ENV_NAME="${{ needs.set-environment.outputs.env_name }}"
@@ -203,6 +209,7 @@ jobs:
             echo "Apex A record target (Web App inbound IP): \`$(echo "$OUTPUT" | jq -r '.webAppInboundIpAddress.value')\`"
             echo "Tool Function App principals granted read on competition-data + the retentionclock table: $(echo "$OUTPUT" | jq -r '.toolPrincipalsGranted.value')"
             echo "Retention purge enabled: $(echo "$OUTPUT" | jq -r '.retentionPurgeEnabled.value')"
+            echo "Alerts: action group \`$(echo "$OUTPUT" | jq -r '.alertActionGroupName.value')\`, e-mail receiver set: $(echo "$OUTPUT" | jq -r '.alertEmailConfigured.value'), availability tests running: $(echo "$OUTPUT" | jq -r '.availabilityTestsEnabled.value')"
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-platform-backend:

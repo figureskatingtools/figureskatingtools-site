@@ -4,8 +4,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.48.1.52935",
-      "templateHash": "17674577702240953388"
+      "version": "0.49.2.45890",
+      "templateHash": "2640452925341494779"
     }
   },
   "parameters": {
@@ -200,12 +200,59 @@
       "metadata": {
         "description": "Shared secret API Management injects as X-Proxy-Secret on forwarded HOVTP requests. Empty = the listener accepts direct callers (gate off)."
       }
+    },
+    "alertEmail": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Where alerts are e-mailed (GitHub variable ALERT_EMAIL, set on prod only). Empty = rules fire and show in the portal, nobody is mailed."
+      }
+    },
+    "availabilityTestsEnabled": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "true = the 15-minute availability tests run (GitHub variable AVAILABILITY_TESTS_ENABLED). They bill per run: on in prod, off in test outside a verification."
+      }
+    },
+    "hovtpPublicHealthUrl": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Public health URL of the HOVTP listener behind Front Door + API Management, checked once a day. Empty = not checked."
+      }
+    },
+    "sharedInfraResourceGroupNames": {
+      "type": "array",
+      "defaultValue": [],
+      "metadata": {
+        "description": "Resource groups outside the per-environment pattern that Resource Health also watches (the publishing layer, the DNS zone). Prod only: they are shared."
+      }
+    },
+    "serviceHealthAlertEnabled": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "true = alert on Azure Service Health incidents. Subscription-wide and both environments share the subscription, so prod only."
+      }
     }
   },
   "variables": {
     "normalizedExternalTenantId": "[toLower(trim(parameters('externalTenantId')))]",
     "extraAllowedTenantIds": "[toLower(replace(parameters('allowedTenantIds'), ' ', ''))]",
-    "effectiveAllowedTenantIds": "[if(empty(variables('extraAllowedTenantIds')), variables('normalizedExternalTenantId'), if(contains(split(variables('extraAllowedTenantIds'), ','), variables('normalizedExternalTenantId')), variables('extraAllowedTenantIds'), format('{0},{1}', variables('extraAllowedTenantIds'), variables('normalizedExternalTenantId'))))]"
+    "effectiveAllowedTenantIds": "[if(empty(variables('extraAllowedTenantIds')), variables('normalizedExternalTenantId'), if(contains(split(variables('extraAllowedTenantIds'), ','), variables('normalizedExternalTenantId')), variables('extraAllowedTenantIds'), format('{0},{1}', variables('extraAllowedTenantIds'), variables('normalizedExternalTenantId'))))]",
+    "environmentName": "[last(split(parameters('resourceGroupName'), '-'))]",
+    "hasJudgepapers": "[not(empty(parameters('functionAppUrlJudgepapers')))]",
+    "hasScoremodifier": "[not(empty(parameters('functionAppUrlScoremodifier')))]",
+    "hasProtocolgenerator": "[not(empty(parameters('functionAppUrlProtocolgenerator')))]",
+    "hasGdprtool": "[not(empty(parameters('functionAppUrlGdprtool')))]",
+    "dailyCheckTargets": "[concat(if(variables('hasScoremodifier'), createArray(createObject('name', 'scoremodifier', 'url', format('{0}/api/health', parameters('functionAppUrlScoremodifier')))), createArray()), if(variables('hasGdprtool'), createArray(createObject('name', 'gdpr-tool', 'url', format('{0}/api/health', parameters('functionAppUrlGdprtool')))), createArray()), if(empty(parameters('hovtpPublicHealthUrl')), createArray(), createArray(createObject('name', 'fsm-endpoint', 'url', parameters('hovtpPublicHealthUrl')))))]",
+    "toolWorkspaceType": "Microsoft.OperationalInsights/workspaces",
+    "judgepapersWorkspaceId": "[resourceId(subscription().subscriptionId, format('rg-fs-judgepapers-{0}', variables('environmentName')), variables('toolWorkspaceType'), format('log-fs-judgepapers-{0}', variables('environmentName')))]",
+    "scoremodifierWorkspaceId": "[resourceId(subscription().subscriptionId, format('rg-fs-scoremodifier-{0}', variables('environmentName')), variables('toolWorkspaceType'), format('log-fs-scoremodifier-{0}', variables('environmentName')))]",
+    "protocolsWorkspaceId": "[resourceId(subscription().subscriptionId, format('rg-fs-protocols-{0}', variables('environmentName')), variables('toolWorkspaceType'), format('log-fs-protocols-{0}', variables('environmentName')))]",
+    "toolSweepLine": "Auto-deletion sweep complete",
+    "resourceHealthGroupNames": "[concat(createArray(parameters('resourceGroupName')), if(variables('hasJudgepapers'), createArray(format('rg-fs-judgepapers-{0}', variables('environmentName'))), createArray()), if(variables('hasScoremodifier'), createArray(format('rg-fs-scoremodifier-{0}', variables('environmentName'))), createArray()), if(variables('hasProtocolgenerator'), createArray(format('rg-fs-protocols-{0}', variables('environmentName'))), createArray()), if(variables('hasGdprtool'), createArray(format('rg-fs-gdpr-{0}', variables('environmentName'))), createArray()), parameters('sharedInfraResourceGroupNames'))]"
   },
   "resources": [
     {
@@ -304,8 +351,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "8509818150449815487"
+              "version": "0.49.2.45890",
+              "templateHash": "5450341898800433480"
             }
           },
           "parameters": {
@@ -626,6 +673,10 @@
               "type": "string",
               "value": "[parameters('webAppName')]"
             },
+            "webAppId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Web/sites', parameters('webAppName'))]"
+            },
             "webAppDefaultHostName": {
               "type": "string",
               "value": "[reference(resourceId('Microsoft.Web/sites', parameters('webAppName')), '2023-12-01').defaultHostName]"
@@ -678,8 +729,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "10935321534140424458"
+              "version": "0.49.2.45890",
+              "templateHash": "196343806139643981"
             }
           },
           "parameters": {
@@ -915,8 +966,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "7026302659182350696"
+              "version": "0.49.2.45890",
+              "templateHash": "14593390557235788991"
             }
           },
           "parameters": {
@@ -1051,6 +1102,9 @@
           },
           "hovtpEnabled": {
             "value": "[parameters('hovtpEnabled')]"
+          },
+          "dailyCheckTargets": {
+            "value": "[string(variables('dailyCheckTargets'))]"
           }
         },
         "template": {
@@ -1059,8 +1113,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "11890412408411459823"
+              "version": "0.49.2.45890",
+              "templateHash": "15834763268579361257"
             }
           },
           "parameters": {
@@ -1176,6 +1230,13 @@
               "metadata": {
                 "description": "The value the HOVTP listener gets for HOVTP_ENABLED."
               }
+            },
+            "dailyCheckTargets": {
+              "type": "string",
+              "defaultValue": "[[]",
+              "metadata": {
+                "description": "JSON list of {\"name\",\"url\"} the platform app checks once a day. https only; empty list = no checks."
+              }
             }
           },
           "resources": [
@@ -1271,6 +1332,10 @@
                       "value": "[string(parameters('hovtpEnabled'))]"
                     },
                     {
+                      "name": "DAILY_CHECK_TARGETS",
+                      "value": "[parameters('dailyCheckTargets')]"
+                    },
+                    {
                       "name": "USERS_TABLE",
                       "value": "[parameters('usersTableName')]"
                     },
@@ -1362,6 +1427,14 @@
             "appInsightsConnectionString": {
               "type": "string",
               "value": "[reference(resourceId('Microsoft.Insights/components', parameters('appInsightsName')), '2020-02-02').ConnectionString]"
+            },
+            "appInsightsId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Insights/components', parameters('appInsightsName'))]"
+            },
+            "logAnalyticsWorkspaceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('logAnalyticsWorkspaceName'))]"
             }
           }
         }
@@ -1395,8 +1468,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "13306267774980480332"
+              "version": "0.49.2.45890",
+              "templateHash": "5383599009444594742"
             }
           },
           "parameters": {
@@ -1517,8 +1590,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "1310888727410319757"
+              "version": "0.49.2.45890",
+              "templateHash": "16423362489511727555"
             }
           },
           "parameters": {
@@ -1782,8 +1855,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "1804965636207999055"
+              "version": "0.49.2.45890",
+              "templateHash": "11192819897082677828"
             }
           },
           "parameters": {
@@ -1845,8 +1918,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "12441820469840520462"
+              "version": "0.49.2.45890",
+              "templateHash": "3618761901225510948"
             }
           },
           "parameters": {
@@ -1943,8 +2016,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "4933135632767394252"
+              "version": "0.49.2.45890",
+              "templateHash": "10364145164392414981"
             }
           },
           "parameters": {
@@ -2103,8 +2176,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "5946291631733232658"
+              "version": "0.49.2.45890",
+              "templateHash": "7036338254288091659"
             }
           },
           "parameters": {
@@ -2325,8 +2398,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.48.1.52935",
-              "templateHash": "18388016108704755804"
+              "version": "0.49.2.45890",
+              "templateHash": "18015380448225036572"
             }
           },
           "parameters": {
@@ -2392,8 +2465,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.48.1.52935",
-                      "templateHash": "12386441339786920348"
+                      "version": "0.49.2.45890",
+                      "templateHash": "5738543562854785306"
                     }
                   },
                   "parameters": {
@@ -2429,6 +2502,756 @@
       },
       "dependsOn": [
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('dnsResourceGroupName')), 'Microsoft.Resources/deployments', 'dnsDeployment')]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', parameters('resourceGroupName'))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "monitoringDeployment",
+      "resourceGroup": "[parameters('resourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "environmentName": {
+            "value": "[variables('environmentName')]"
+          },
+          "alertEmail": {
+            "value": "[trim(parameters('alertEmail'))]"
+          },
+          "availabilityTestsEnabled": {
+            "value": "[parameters('availabilityTestsEnabled')]"
+          },
+          "appInsightsId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.appInsightsId.value]"
+          },
+          "webAppId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment'), '2025-04-01').outputs.webAppId.value]"
+          },
+          "appServicePlanId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment'), '2025-04-01').outputs.appServicePlanId.value]"
+          },
+          "platformWorkspaceId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.logAnalyticsWorkspaceId.value]"
+          },
+          "availabilityTests": {
+            "value": "[concat(createArray(createObject('key', 'site', 'title', 'Site', 'url', format('{0}/health', if(empty(parameters('customDomain')), format('https://{0}', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment'), '2025-04-01').outputs.webAppDefaultHostName.value), format('https://{0}', parameters('customDomain')))), 'certificateCheck', true(), 'hint', format('The router Web App does not answer {0}/health, or its certificate has under 14 days left. Check the Web App, the DNS records and the managed certificate.', if(empty(parameters('customDomain')), format('https://{0}', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment'), '2025-04-01').outputs.webAppDefaultHostName.value), format('https://{0}', parameters('customDomain'))))), createObject('key', 'signin', 'title', 'Sign-in', 'url', format('{0}/signin?return=/', if(empty(parameters('customDomain')), format('https://{0}', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment'), '2025-04-01').outputs.webAppDefaultHostName.value), format('https://{0}', parameters('customDomain')))), 'followRedirects', true(), 'contentMatch', 'Sign in to your account', 'certificateCheck', true(), 'hint', format('{0}/signin no longer ends on the External ID sign-in page. The chain is router -> Easy Auth -> the login host (Front Door) -> Entra External ID; open it in a private window to see where it stops.', if(empty(parameters('customDomain')), format('https://{0}', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment'), '2025-04-01').outputs.webAppDefaultHostName.value), format('https://{0}', parameters('customDomain'))))), createObject('key', 'platform', 'title', 'Platform API', 'url', format('{0}/api/health', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.functionAppUrl.value), 'hint', 'The platform Function App (competition registry) does not answer /api/health. Every tool depends on it. Open /admin/diagnostics and the Function App in the portal.')), if(variables('hasJudgepapers'), createArray(createObject('key', 'judgepapers', 'title', 'Judge Paper Creator', 'url', format('{0}/api/health', parameters('functionAppUrlJudgepapers')), 'hint', 'The Judge Paper Creator Function App does not answer /api/health. Open /admin/diagnostics and the Function App in the portal; a failed deploy is the usual cause.')), createArray()), if(variables('hasProtocolgenerator'), createArray(createObject('key', 'protocolgenerator', 'title', 'Protocol Generator', 'url', format('{0}/api/health', parameters('functionAppUrlProtocolgenerator')), 'hint', 'The Protocol Generator Function App does not answer /api/health. Open /admin/diagnostics and the Function App in the portal; a failed deploy is the usual cause.')), createArray()))]"
+          },
+          "logTargets": {
+            "value": "[concat(createArray(createObject('key', 'platform', 'title', 'Platform API', 'workspaceId', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.logAnalyticsWorkspaceId.value, 'rolePrefix', 'func-fs-platform', 'errorThreshold', 1), createObject('key', 'hovtp', 'title', 'HOVTP listener', 'workspaceId', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.logAnalyticsWorkspaceId.value, 'rolePrefix', 'func-fs-hovtp', 'errorThreshold', 5)), if(variables('hasJudgepapers'), createArray(createObject('key', 'judgepapers', 'title', 'Judge Paper Creator', 'workspaceId', variables('judgepapersWorkspaceId'), 'rolePrefix', 'func-fs-judgepapers', 'errorThreshold', 1)), createArray()), if(variables('hasScoremodifier'), createArray(createObject('key', 'scoremodifier', 'title', 'Score Modifier', 'workspaceId', variables('scoremodifierWorkspaceId'), 'rolePrefix', 'func-fs-scoremodifier', 'errorThreshold', 1)), createArray()), if(variables('hasProtocolgenerator'), createArray(createObject('key', 'protocolgenerator', 'title', 'Protocol Generator', 'workspaceId', variables('protocolsWorkspaceId'), 'rolePrefix', 'func-fs-protocols', 'errorThreshold', 1)), createArray()))]"
+          },
+          "heartbeats": {
+            "value": "[concat(createArray(createObject('key', 'platform-sweep', 'title', 'Platform retention sweep', 'workspaceId', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.logAnalyticsWorkspaceId.value, 'rolePrefix', 'func-fs-platform', 'messagePrefix', 'Retention sweep ('), createObject('key', 'platform-daily-check', 'title', 'Platform daily check', 'workspaceId', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment'), '2025-04-01').outputs.logAnalyticsWorkspaceId.value, 'rolePrefix', 'func-fs-platform', 'messagePrefix', 'Daily check: ')), if(variables('hasJudgepapers'), createArray(createObject('key', 'judgepapers-sweep', 'title', 'Judge Paper Creator clean-up', 'workspaceId', variables('judgepapersWorkspaceId'), 'rolePrefix', 'func-fs-judgepapers', 'messagePrefix', variables('toolSweepLine'))), createArray()), if(variables('hasScoremodifier'), createArray(createObject('key', 'scoremodifier-sweep', 'title', 'Score Modifier clean-up', 'workspaceId', variables('scoremodifierWorkspaceId'), 'rolePrefix', 'func-fs-scoremodifier', 'messagePrefix', variables('toolSweepLine'))), createArray()), if(variables('hasProtocolgenerator'), createArray(createObject('key', 'protocolgenerator-sweep', 'title', 'Protocol Generator clean-up', 'workspaceId', variables('protocolsWorkspaceId'), 'rolePrefix', 'func-fs-protocols', 'messagePrefix', variables('toolSweepLine'))), createArray()))]"
+          },
+          "resourceHealthScopes": {
+            "value": "[map(variables('resourceHealthGroupNames'), lambda('name', subscriptionResourceId('Microsoft.Resources/resourceGroups', lambdaVariables('name'))))]"
+          },
+          "serviceHealthAlertEnabled": {
+            "value": "[parameters('serviceHealthAlertEnabled')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "languageVersion": "2.0",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "6270547975272387892"
+            }
+          },
+          "definitions": {
+            "availabilityTestType": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "metadata": {
+                    "description": "Short slug, part of the resource name."
+                  }
+                },
+                "title": {
+                  "type": "string",
+                  "metadata": {
+                    "description": "Human name, part of the e-mail subject."
+                  }
+                },
+                "url": {
+                  "type": "string"
+                },
+                "followRedirects": {
+                  "type": "bool",
+                  "nullable": true,
+                  "metadata": {
+                    "description": "Follow redirects to the final page (the sign-in chain)."
+                  }
+                },
+                "contentMatch": {
+                  "type": "string",
+                  "nullable": true,
+                  "metadata": {
+                    "description": "Text the response must contain (case-sensitive)."
+                  }
+                },
+                "certificateCheck": {
+                  "type": "bool",
+                  "nullable": true,
+                  "metadata": {
+                    "description": "Also fail when the certificate is invalid or has under 14 days left. For our own host names."
+                  }
+                },
+                "hint": {
+                  "type": "string",
+                  "metadata": {
+                    "description": "First thing to look at; printed in the alert e-mail."
+                  }
+                }
+              }
+            },
+            "logTargetType": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workspaceId": {
+                  "type": "string",
+                  "metadata": {
+                    "description": "Log Analytics workspace of the app."
+                  }
+                },
+                "rolePrefix": {
+                  "type": "string",
+                  "metadata": {
+                    "description": "Start of the Function App name (AppRoleName), e.g. func-fs-hovtp."
+                  }
+                },
+                "errorThreshold": {
+                  "type": "int",
+                  "metadata": {
+                    "description": "Failed operations in 30 minutes that raise the alert."
+                  }
+                }
+              }
+            },
+            "heartbeatType": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workspaceId": {
+                  "type": "string"
+                },
+                "rolePrefix": {
+                  "type": "string"
+                },
+                "messagePrefix": {
+                  "type": "string",
+                  "metadata": {
+                    "description": "Start of the log line the job writes once a day."
+                  }
+                }
+              }
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Region of the web tests and log rules; must be the region of ai-fs-platform and the workspaces."
+              }
+            },
+            "environmentName": {
+              "type": "string",
+              "metadata": {
+                "description": "test | prod. Part of every resource name and e-mail subject."
+              }
+            },
+            "alertEmail": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Where alerts are e-mailed. Empty = the action group has no receiver: rules still fire and show under Monitor > Alerts, nobody is mailed (the test environment)."
+              }
+            },
+            "availabilityTestsEnabled": {
+              "type": "bool",
+              "defaultValue": true,
+              "metadata": {
+                "description": "false = the availability tests are deployed but do not run. They bill per run, so test keeps them off outside a verification."
+              }
+            },
+            "appInsightsId": {
+              "type": "string",
+              "metadata": {
+                "description": "Application Insights component (ai-fs-platform) that hosts the availability tests."
+              }
+            },
+            "webAppId": {
+              "type": "string",
+              "metadata": {
+                "description": "Router Web App (Http5xx alert)."
+              }
+            },
+            "appServicePlanId": {
+              "type": "string",
+              "metadata": {
+                "description": "Router App Service plan (CPU and memory alerts)."
+              }
+            },
+            "platformWorkspaceId": {
+              "type": "string",
+              "metadata": {
+                "description": "Log Analytics workspace behind ai-fs-platform; holds the daily check lines."
+              }
+            },
+            "availabilityTests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/availabilityTestType"
+              },
+              "metadata": {
+                "description": "Microsoft-run outside checks, every 15 minutes from two European locations."
+              }
+            },
+            "logTargets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/logTargetType"
+              },
+              "metadata": {
+                "description": "Function Apps whose failed requests and error logs raise an alert."
+              }
+            },
+            "heartbeats": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/heartbeatType"
+              },
+              "metadata": {
+                "description": "Daily jobs that must leave a log line."
+              }
+            },
+            "resourceHealthScopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "metadata": {
+                "description": "Resource group ids whose resources are watched through Azure Resource Health."
+              }
+            },
+            "serviceHealthAlertEnabled": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "true = also alert on Azure Service Health incidents. Subscription-wide, so only one environment (prod) sets it."
+              }
+            }
+          },
+          "variables": {
+            "prefix": "[format('FST {0}', parameters('environmentName'))]",
+            "testLocations": [
+              {
+                "Id": "emea-nl-ams-azr"
+              },
+              {
+                "Id": "emea-gb-db3-azr"
+              }
+            ],
+            "errorQuery": "union isfuzzy=true\n  (AppRequests\n    | where toint(ResultCode) >= 500 or (Success == false and ResultCode != \"499\")),\n  (AppTraces\n    | where SeverityLevel >= 3 and tostring(Properties.Category) endswith \".User\")\n| where AppRoleName startswith \"__ROLE__\"\n| where not(AppRoleName startswith \"func-fs-hovtp\" and ResultCode == \"503\")\n| summarize n = dcount(OperationId)\n",
+            "heartbeatQuery": "AppTraces\n| where AppRoleName startswith \"__ROLE__\" and Message startswith \"__PREFIX__\"\n| summarize n = count()\n",
+            "dailyCheckQuery": "AppTraces\n| where AppRoleName startswith \"func-fs-platform\" and Message startswith \"Daily check: {\"\n| extend d = parse_json(substring(Message, 13))\n| summarize arg_max(TimeGenerated, d) by target = tostring(d.target)\n| extend failing = iff(tobool(d.ok), 0, 1)\n| project target, failing\n"
+          },
+          "resources": {
+            "actionGroup": {
+              "type": "Microsoft.Insights/actionGroups",
+              "apiVersion": "2023-01-01",
+              "name": "[format('ag-fs-{0}', parameters('environmentName'))]",
+              "location": "global",
+              "properties": {
+                "groupShortName": "[format('fs-{0}', parameters('environmentName'))]",
+                "enabled": true,
+                "emailReceivers": "[if(empty(parameters('alertEmail')), createArray(), createArray(createObject('name', 'operator', 'emailAddress', parameters('alertEmail'), 'useCommonAlertSchema', true())))]"
+              }
+            },
+            "webTests": {
+              "copy": {
+                "name": "webTests",
+                "count": "[length(parameters('availabilityTests'))]"
+              },
+              "type": "Microsoft.Insights/webtests",
+              "apiVersion": "2022-06-15",
+              "name": "[format('avail-fs-{0}-{1}', parameters('environmentName'), parameters('availabilityTests')[copyIndex()].key)]",
+              "location": "[parameters('location')]",
+              "kind": "standard",
+              "tags": {
+                "[format('hidden-link:{0}', parameters('appInsightsId'))]": "Resource"
+              },
+              "properties": {
+                "SyntheticMonitorId": "[format('avail-fs-{0}-{1}', parameters('environmentName'), parameters('availabilityTests')[copyIndex()].key)]",
+                "Name": "[format('{0} - {1}', variables('prefix'), parameters('availabilityTests')[copyIndex()].title)]",
+                "Description": "[parameters('availabilityTests')[copyIndex()].hint]",
+                "Enabled": "[parameters('availabilityTestsEnabled')]",
+                "Kind": "standard",
+                "Frequency": 900,
+                "Timeout": 30,
+                "RetryEnabled": true,
+                "Locations": "[variables('testLocations')]",
+                "Request": {
+                  "RequestUrl": "[parameters('availabilityTests')[copyIndex()].url]",
+                  "HttpVerb": "GET",
+                  "ParseDependentRequests": false,
+                  "FollowRedirects": "[coalesce(tryGet(parameters('availabilityTests')[copyIndex()], 'followRedirects'), false())]"
+                },
+                "ValidationRules": {
+                  "ExpectedHttpStatusCode": 200,
+                  "SSLCheck": "[coalesce(tryGet(parameters('availabilityTests')[copyIndex()], 'certificateCheck'), false())]",
+                  "SSLCertRemainingLifetimeCheck": "[if(coalesce(tryGet(parameters('availabilityTests')[copyIndex()], 'certificateCheck'), false()), 14, null())]",
+                  "ContentValidation": "[if(empty(tryGet(parameters('availabilityTests')[copyIndex()], 'contentMatch')), null(), createObject('ContentMatch', tryGet(parameters('availabilityTests')[copyIndex()], 'contentMatch'), 'IgnoreCase', false(), 'PassIfTextFound', true()))]"
+                }
+              }
+            },
+            "availabilityAlerts": {
+              "copy": {
+                "name": "availabilityAlerts",
+                "count": "[length(parameters('availabilityTests'))]"
+              },
+              "type": "Microsoft.Insights/metricAlerts",
+              "apiVersion": "2018-03-01",
+              "name": "[format('{0} - {1} unreachable', variables('prefix'), parameters('availabilityTests')[copyIndex()].title)]",
+              "location": "global",
+              "properties": {
+                "description": "[parameters('availabilityTests')[copyIndex()].hint]",
+                "severity": 1,
+                "enabled": true,
+                "scopes": [
+                  "[resourceId('Microsoft.Insights/webtests', format('avail-fs-{0}-{1}', parameters('environmentName'), parameters('availabilityTests')[copyIndex()].key))]",
+                  "[parameters('appInsightsId')]"
+                ],
+                "evaluationFrequency": "PT5M",
+                "windowSize": "PT15M",
+                "criteria": {
+                  "odata.type": "Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria",
+                  "webTestId": "[resourceId('Microsoft.Insights/webtests', format('avail-fs-{0}-{1}', parameters('environmentName'), parameters('availabilityTests')[copyIndex()].key))]",
+                  "componentId": "[parameters('appInsightsId')]",
+                  "failedLocationCount": 2
+                },
+                "autoMitigate": true,
+                "actions": [
+                  {
+                    "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  }
+                ]
+              },
+              "dependsOn": [
+                "actionGroup",
+                "[format('webTests[{0}]', copyIndex())]",
+                "[format('webTests[{0}]', copyIndex())]"
+              ]
+            },
+            "errorAlerts": {
+              "copy": {
+                "name": "errorAlerts",
+                "count": "[length(parameters('logTargets'))]"
+              },
+              "type": "Microsoft.Insights/scheduledQueryRules",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0} - Errors in {1}', variables('prefix'), parameters('logTargets')[copyIndex()].title)]",
+              "location": "[parameters('location')]",
+              "kind": "LogAlert",
+              "properties": {
+                "displayName": "[format('{0} - Errors in {1}', variables('prefix'), parameters('logTargets')[copyIndex()].title)]",
+                "description": "[format('Requests answered 5xx, failed invocations or error logs in {0}*. Look at AppRequests and AppTraces (SeverityLevel >= 3) in the app''s Log Analytics workspace; runbook: infra/MONITORING.md.', parameters('logTargets')[copyIndex()].rolePrefix)]",
+                "severity": 2,
+                "enabled": true,
+                "scopes": [
+                  "[parameters('logTargets')[copyIndex()].workspaceId]"
+                ],
+                "evaluationFrequency": "PT15M",
+                "windowSize": "PT30M",
+                "criteria": {
+                  "allOf": [
+                    {
+                      "query": "[replace(variables('errorQuery'), '__ROLE__', parameters('logTargets')[copyIndex()].rolePrefix)]",
+                      "timeAggregation": "Total",
+                      "metricMeasureColumn": "n",
+                      "operator": "GreaterThanOrEqual",
+                      "threshold": "[parameters('logTargets')[copyIndex()].errorThreshold]",
+                      "failingPeriods": {
+                        "numberOfEvaluationPeriods": 1,
+                        "minFailingPeriodsToAlert": 1
+                      }
+                    }
+                  ]
+                },
+                "autoMitigate": true,
+                "actions": {
+                  "actionGroups": [
+                    "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  ]
+                }
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "heartbeatAlerts": {
+              "copy": {
+                "name": "heartbeatAlerts",
+                "count": "[length(parameters('heartbeats'))]"
+              },
+              "type": "Microsoft.Insights/scheduledQueryRules",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0} - Daily job silent - {1}', variables('prefix'), parameters('heartbeats')[copyIndex()].title)]",
+              "location": "[parameters('location')]",
+              "kind": "LogAlert",
+              "properties": {
+                "displayName": "[format('{0} - Daily job silent - {1}', variables('prefix'), parameters('heartbeats')[copyIndex()].title)]",
+                "description": "[format('No \"{0}\" line from {1}* for two days: the timer did not run. Check that the Function App is running and its timer triggers are listed; runbook: infra/MONITORING.md.', parameters('heartbeats')[copyIndex()].messagePrefix, parameters('heartbeats')[copyIndex()].rolePrefix)]",
+                "severity": 2,
+                "enabled": true,
+                "scopes": [
+                  "[parameters('heartbeats')[copyIndex()].workspaceId]"
+                ],
+                "evaluationFrequency": "PT6H",
+                "windowSize": "P2D",
+                "criteria": {
+                  "allOf": [
+                    {
+                      "query": "[replace(replace(variables('heartbeatQuery'), '__ROLE__', parameters('heartbeats')[copyIndex()].rolePrefix), '__PREFIX__', parameters('heartbeats')[copyIndex()].messagePrefix)]",
+                      "timeAggregation": "Total",
+                      "metricMeasureColumn": "n",
+                      "operator": "LessThan",
+                      "threshold": 1,
+                      "failingPeriods": {
+                        "numberOfEvaluationPeriods": 1,
+                        "minFailingPeriodsToAlert": 1
+                      }
+                    }
+                  ]
+                },
+                "autoMitigate": true,
+                "actions": {
+                  "actionGroups": [
+                    "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  ]
+                }
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "dailyCheckAlert": {
+              "type": "Microsoft.Insights/scheduledQueryRules",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0} - Daily check failed', variables('prefix'))]",
+              "location": "[parameters('location')]",
+              "kind": "LogAlert",
+              "properties": {
+                "displayName": "[format('{0} - Daily check failed', variables('prefix'))]",
+                "description": "The target named in this alert did not answer the platform app's morning check (3 attempts). Open /admin/diagnostics for its current state; runbook: infra/MONITORING.md.",
+                "severity": 1,
+                "enabled": true,
+                "scopes": [
+                  "[parameters('platformWorkspaceId')]"
+                ],
+                "evaluationFrequency": "PT1H",
+                "windowSize": "P2D",
+                "criteria": {
+                  "allOf": [
+                    {
+                      "query": "[variables('dailyCheckQuery')]",
+                      "timeAggregation": "Maximum",
+                      "metricMeasureColumn": "failing",
+                      "dimensions": [
+                        {
+                          "name": "target",
+                          "operator": "Include",
+                          "values": [
+                            "*"
+                          ]
+                        }
+                      ],
+                      "operator": "GreaterThan",
+                      "threshold": 0,
+                      "failingPeriods": {
+                        "numberOfEvaluationPeriods": 1,
+                        "minFailingPeriodsToAlert": 1
+                      }
+                    }
+                  ]
+                },
+                "autoMitigate": true,
+                "actions": {
+                  "actionGroups": [
+                    "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  ]
+                }
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "http5xxAlert": {
+              "type": "Microsoft.Insights/metricAlerts",
+              "apiVersion": "2018-03-01",
+              "name": "[format('{0} - Site returning 5xx', variables('prefix'))]",
+              "location": "global",
+              "properties": {
+                "description": "The router Web App answered 5xx at least 3 times in 15 minutes: the router is failing or a backend it proxies to is down (502). Open /admin/diagnostics and the Web App log stream.",
+                "severity": 2,
+                "enabled": true,
+                "scopes": [
+                  "[parameters('webAppId')]"
+                ],
+                "evaluationFrequency": "PT5M",
+                "windowSize": "PT15M",
+                "criteria": {
+                  "odata.type": "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria",
+                  "allOf": [
+                    {
+                      "name": "http5xx",
+                      "criterionType": "StaticThresholdCriterion",
+                      "metricNamespace": "Microsoft.Web/sites",
+                      "metricName": "Http5xx",
+                      "timeAggregation": "Total",
+                      "operator": "GreaterThanOrEqual",
+                      "threshold": 3
+                    }
+                  ]
+                },
+                "autoMitigate": true,
+                "actions": [
+                  {
+                    "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  }
+                ]
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "cpuAlert": {
+              "type": "Microsoft.Insights/metricAlerts",
+              "apiVersion": "2018-03-01",
+              "name": "[format('{0} - Site plan CPU high', variables('prefix'))]",
+              "location": "global",
+              "properties": {
+                "description": "The router App Service plan averaged over 85 % CPU for 30 minutes (normal: under 30 %). Look for a traffic spike or a looping request in the Web App metrics.",
+                "severity": 3,
+                "enabled": true,
+                "scopes": [
+                  "[parameters('appServicePlanId')]"
+                ],
+                "evaluationFrequency": "PT5M",
+                "windowSize": "PT30M",
+                "criteria": {
+                  "odata.type": "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria",
+                  "allOf": [
+                    {
+                      "name": "cpu",
+                      "criterionType": "StaticThresholdCriterion",
+                      "metricNamespace": "Microsoft.Web/serverfarms",
+                      "metricName": "CpuPercentage",
+                      "timeAggregation": "Average",
+                      "operator": "GreaterThan",
+                      "threshold": 85
+                    }
+                  ]
+                },
+                "autoMitigate": true,
+                "actions": [
+                  {
+                    "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  }
+                ]
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "memoryAlert": {
+              "type": "Microsoft.Insights/metricAlerts",
+              "apiVersion": "2018-03-01",
+              "name": "[format('{0} - Site plan memory high', variables('prefix'))]",
+              "location": "global",
+              "properties": {
+                "description": "The router App Service plan averaged over 90 % memory for 30 minutes (normal: about 72 %). A restart of the Web App frees it; a repeat means a leak or a plan that is too small.",
+                "severity": 3,
+                "enabled": true,
+                "scopes": [
+                  "[parameters('appServicePlanId')]"
+                ],
+                "evaluationFrequency": "PT5M",
+                "windowSize": "PT30M",
+                "criteria": {
+                  "odata.type": "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria",
+                  "allOf": [
+                    {
+                      "name": "memory",
+                      "criterionType": "StaticThresholdCriterion",
+                      "metricNamespace": "Microsoft.Web/serverfarms",
+                      "metricName": "MemoryPercentage",
+                      "timeAggregation": "Average",
+                      "operator": "GreaterThan",
+                      "threshold": 90
+                    }
+                  ]
+                },
+                "autoMitigate": true,
+                "actions": [
+                  {
+                    "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                  }
+                ]
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "resourceHealthAlert": {
+              "type": "Microsoft.Insights/activityLogAlerts",
+              "apiVersion": "2020-10-01",
+              "name": "[format('{0} - Azure resource unhealthy', variables('prefix'))]",
+              "location": "global",
+              "properties": {
+                "description": "Azure Resource Health reports the resource named in this alert as unavailable or degraded. Open its Resource health page for the cause and expected recovery.",
+                "enabled": true,
+                "scopes": "[parameters('resourceHealthScopes')]",
+                "condition": {
+                  "allOf": [
+                    {
+                      "field": "category",
+                      "equals": "ResourceHealth"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "field": "properties.currentHealthStatus",
+                          "equals": "Unavailable"
+                        },
+                        {
+                          "field": "properties.currentHealthStatus",
+                          "equals": "Degraded"
+                        }
+                      ]
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "field": "properties.cause",
+                          "equals": "PlatformInitiated"
+                        }
+                      ]
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "field": "status",
+                          "equals": "Active"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "actions": {
+                  "actionGroups": [
+                    {
+                      "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                    }
+                  ]
+                }
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            },
+            "serviceHealthAlert": {
+              "condition": "[parameters('serviceHealthAlertEnabled')]",
+              "type": "Microsoft.Insights/activityLogAlerts",
+              "apiVersion": "2020-10-01",
+              "name": "[format('{0} - Azure service incident', variables('prefix'))]",
+              "location": "global",
+              "properties": {
+                "description": "Azure Service Health reports an incident or security advisory for Sweden Central or a global service. Open Service Health in the portal for the affected services.",
+                "enabled": true,
+                "scopes": [
+                  "[subscription().id]"
+                ],
+                "condition": {
+                  "allOf": [
+                    {
+                      "field": "category",
+                      "equals": "ServiceHealth"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "field": "properties.incidentType",
+                          "equals": "Incident"
+                        },
+                        {
+                          "field": "properties.incidentType",
+                          "equals": "Security"
+                        }
+                      ]
+                    },
+                    {
+                      "field": "properties.impactedServices[*].ImpactedRegions[*].RegionName",
+                      "containsAny": [
+                        "Sweden Central",
+                        "Global"
+                      ]
+                    }
+                  ]
+                },
+                "actions": {
+                  "actionGroups": [
+                    {
+                      "actionGroupId": "[resourceId('Microsoft.Insights/actionGroups', format('ag-fs-{0}', parameters('environmentName')))]"
+                    }
+                  ]
+                }
+              },
+              "dependsOn": [
+                "actionGroup"
+              ]
+            }
+          },
+          "outputs": {
+            "actionGroupName": {
+              "type": "string",
+              "value": "[format('ag-fs-{0}', parameters('environmentName'))]"
+            },
+            "availabilityTestCount": {
+              "type": "int",
+              "value": "[length(parameters('availabilityTests'))]"
+            },
+            "alertEmailConfigured": {
+              "type": "bool",
+              "value": "[not(empty(parameters('alertEmail')))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'platformFunctionDeployment')]",
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', parameters('resourceGroupName'))]",
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'webAppDeployment')]"
       ]
@@ -2514,6 +3337,18 @@
     "dnsNameServers": {
       "type": "array",
       "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('dnsResourceGroupName')), 'Microsoft.Resources/deployments', 'dnsDeployment'), '2025-04-01').outputs.nameServers.value]"
+    },
+    "alertActionGroupName": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'monitoringDeployment'), '2025-04-01').outputs.actionGroupName.value]"
+    },
+    "alertEmailConfigured": {
+      "type": "bool",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'monitoringDeployment'), '2025-04-01').outputs.alertEmailConfigured.value]"
+    },
+    "availabilityTestsEnabled": {
+      "type": "bool",
+      "value": "[parameters('availabilityTestsEnabled')]"
     }
   }
 }

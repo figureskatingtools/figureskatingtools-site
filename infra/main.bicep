@@ -119,6 +119,59 @@ param hovtpTrustedProxyHops int = 0
 @secure()
 param hovtpProxySharedSecret string = ''
 
+// --- Monitoring (modules/monitoring.bicep, runbook infra/MONITORING.md) ----------
+
+@description('Where alerts are e-mailed (GitHub variable ALERT_EMAIL, set on prod only). Empty = rules fire and show in the portal, nobody is mailed.')
+param alertEmail string = ''
+
+@description('true = the 15-minute availability tests run (GitHub variable AVAILABILITY_TESTS_ENABLED). They bill per run: on in prod, off in test outside a verification.')
+param availabilityTestsEnabled bool = true
+
+@description('Public health URL of the HOVTP listener behind Front Door + API Management, checked once a day. Empty = not checked.')
+param hovtpPublicHealthUrl string = ''
+
+@description('Resource groups outside the per-environment pattern that Resource Health also watches (the publishing layer, the DNS zone). Prod only: they are shared.')
+param sharedInfraResourceGroupNames array = []
+
+@description('true = alert on Azure Service Health incidents. Subscription-wide and both environments share the subscription, so prod only.')
+param serviceHealthAlertEnabled bool = false
+
+// rg-fs-site-<env> -> <env>; the tool repos use the same suffix
+// (rg-fs-judgepapers-<env> / log-fs-judgepapers-<env>).
+var environmentName = last(split(resourceGroupName, '-'))
+
+// The tools are deployed from their own repos; a tool whose URL is not set in
+// this environment is left out of every check instead of failing the deploy.
+var hasJudgepapers = !empty(functionAppUrlJudgepapers)
+var hasScoremodifier = !empty(functionAppUrlScoremodifier)
+var hasProtocolgenerator = !empty(functionAppUrlProtocolgenerator)
+var hasGdprtool = !empty(functionAppUrlGdprtool)
+
+// Checked once a day by the platform app's daily_check timer: what does not
+// need a 15-minute test. (The banner generator has no backend of its own.)
+var dailyCheckTargets = concat(
+  hasScoremodifier ? [{ name: 'scoremodifier', url: '${functionAppUrlScoremodifier}/api/health' }] : [],
+  hasGdprtool ? [{ name: 'gdpr-tool', url: '${functionAppUrlGdprtool}/api/health' }] : [],
+  empty(hovtpPublicHealthUrl) ? [] : [{ name: 'fsm-endpoint', url: hovtpPublicHealthUrl }]
+)
+
+var toolWorkspaceType = 'Microsoft.OperationalInsights/workspaces'
+var judgepapersWorkspaceId = resourceId(subscription().subscriptionId, 'rg-fs-judgepapers-${environmentName}', toolWorkspaceType, 'log-fs-judgepapers-${environmentName}')
+var scoremodifierWorkspaceId = resourceId(subscription().subscriptionId, 'rg-fs-scoremodifier-${environmentName}', toolWorkspaceType, 'log-fs-scoremodifier-${environmentName}')
+var protocolsWorkspaceId = resourceId(subscription().subscriptionId, 'rg-fs-protocols-${environmentName}', toolWorkspaceType, 'log-fs-protocols-${environmentName}')
+
+// The tools' nightly sweep ends with this line (shared by all three repos).
+var toolSweepLine = 'Auto-deletion sweep complete'
+
+var resourceHealthGroupNames = concat(
+  [resourceGroupName],
+  hasJudgepapers ? ['rg-fs-judgepapers-${environmentName}'] : [],
+  hasScoremodifier ? ['rg-fs-scoremodifier-${environmentName}'] : [],
+  hasProtocolgenerator ? ['rg-fs-protocols-${environmentName}'] : [],
+  hasGdprtool ? ['rg-fs-gdpr-${environmentName}'] : [],
+  sharedInfraResourceGroupNames
+)
+
 // Per-environment site resource group.
 resource rg 'Microsoft.Resources/resourceGroups@2021-04-01' = {
   name: resourceGroupName
@@ -217,6 +270,7 @@ module platformFunction 'modules/platform-function.bicep' = {
     // Informational copy for the admin diagnostics; the listener's own
     // setting (below) is the one that switches it.
     hovtpEnabled: hovtpEnabled
+    dailyCheckTargets: string(dailyCheckTargets)
   }
 }
 
@@ -336,6 +390,181 @@ module webAppCustomDomain 'modules/webapp-customdomain.bicep' = if (!empty(custo
   ]
 }
 
+// --- Monitoring -----------------------------------------------------------------
+
+// One action group and every alert rule. What each rule means and what to look
+// at first is in infra/MONITORING.md.
+var siteBaseUrl = empty(customDomain) ? 'https://${webApp.outputs.webAppDefaultHostName}' : 'https://${customDomain}'
+
+module monitoring 'modules/monitoring.bicep' = {
+  scope: rg
+  name: 'monitoringDeployment'
+  params: {
+    location: location
+    environmentName: environmentName
+    alertEmail: trim(alertEmail)
+    availabilityTestsEnabled: availabilityTestsEnabled
+    appInsightsId: platformFunction.outputs.appInsightsId
+    webAppId: webApp.outputs.webAppId
+    appServicePlanId: webApp.outputs.appServicePlanId
+    platformWorkspaceId: platformFunction.outputs.logAnalyticsWorkspaceId
+    // What matters is tested every 15 minutes from outside; the rest once a day
+    // (dailyCheckTargets above).
+    availabilityTests: concat(
+      [
+        {
+          key: 'site'
+          title: 'Site'
+          url: '${siteBaseUrl}/health'
+          certificateCheck: true
+          hint: 'The router Web App does not answer ${siteBaseUrl}/health, or its certificate has under 14 days left. Check the Web App, the DNS records and the managed certificate.'
+        }
+        {
+          key: 'signin'
+          title: 'Sign-in'
+          url: '${siteBaseUrl}/signin?return=/'
+          followRedirects: true
+          contentMatch: 'Sign in to your account'
+          certificateCheck: true
+          hint: '${siteBaseUrl}/signin no longer ends on the External ID sign-in page. The chain is router -> Easy Auth -> the login host (Front Door) -> Entra External ID; open it in a private window to see where it stops.'
+        }
+        {
+          key: 'platform'
+          title: 'Platform API'
+          url: '${platformFunction.outputs.functionAppUrl}/api/health'
+          hint: 'The platform Function App (competition registry) does not answer /api/health. Every tool depends on it. Open /admin/diagnostics and the Function App in the portal.'
+        }
+      ],
+      hasJudgepapers
+        ? [
+            {
+              key: 'judgepapers'
+              title: 'Judge Paper Creator'
+              url: '${functionAppUrlJudgepapers}/api/health'
+              hint: 'The Judge Paper Creator Function App does not answer /api/health. Open /admin/diagnostics and the Function App in the portal; a failed deploy is the usual cause.'
+            }
+          ]
+        : [],
+      hasProtocolgenerator
+        ? [
+            {
+              key: 'protocolgenerator'
+              title: 'Protocol Generator'
+              url: '${functionAppUrlProtocolgenerator}/api/health'
+              hint: 'The Protocol Generator Function App does not answer /api/health. Open /admin/diagnostics and the Function App in the portal; a failed deploy is the usual cause.'
+            }
+          ]
+        : []
+    )
+    // Thresholds: none of these apps had a failed operation in 30 days, except
+    // the listener, which sees storage-throttling bursts (infra/MONITORING.md).
+    logTargets: concat(
+      [
+        {
+          key: 'platform'
+          title: 'Platform API'
+          workspaceId: platformFunction.outputs.logAnalyticsWorkspaceId
+          rolePrefix: 'func-fs-platform'
+          errorThreshold: 1
+        }
+        {
+          key: 'hovtp'
+          title: 'HOVTP listener'
+          workspaceId: platformFunction.outputs.logAnalyticsWorkspaceId
+          rolePrefix: 'func-fs-hovtp'
+          errorThreshold: 5
+        }
+      ],
+      hasJudgepapers
+        ? [
+            {
+              key: 'judgepapers'
+              title: 'Judge Paper Creator'
+              workspaceId: judgepapersWorkspaceId
+              rolePrefix: 'func-fs-judgepapers'
+              errorThreshold: 1
+            }
+          ]
+        : [],
+      hasScoremodifier
+        ? [
+            {
+              key: 'scoremodifier'
+              title: 'Score Modifier'
+              workspaceId: scoremodifierWorkspaceId
+              rolePrefix: 'func-fs-scoremodifier'
+              errorThreshold: 1
+            }
+          ]
+        : [],
+      hasProtocolgenerator
+        ? [
+            {
+              key: 'protocolgenerator'
+              title: 'Protocol Generator'
+              workspaceId: protocolsWorkspaceId
+              rolePrefix: 'func-fs-protocols'
+              errorThreshold: 1
+            }
+          ]
+        : []
+    )
+    heartbeats: concat(
+      [
+        {
+          key: 'platform-sweep'
+          title: 'Platform retention sweep'
+          workspaceId: platformFunction.outputs.logAnalyticsWorkspaceId
+          rolePrefix: 'func-fs-platform'
+          messagePrefix: 'Retention sweep ('
+        }
+        {
+          key: 'platform-daily-check'
+          title: 'Platform daily check'
+          workspaceId: platformFunction.outputs.logAnalyticsWorkspaceId
+          rolePrefix: 'func-fs-platform'
+          messagePrefix: 'Daily check: '
+        }
+      ],
+      hasJudgepapers
+        ? [
+            {
+              key: 'judgepapers-sweep'
+              title: 'Judge Paper Creator clean-up'
+              workspaceId: judgepapersWorkspaceId
+              rolePrefix: 'func-fs-judgepapers'
+              messagePrefix: toolSweepLine
+            }
+          ]
+        : [],
+      hasScoremodifier
+        ? [
+            {
+              key: 'scoremodifier-sweep'
+              title: 'Score Modifier clean-up'
+              workspaceId: scoremodifierWorkspaceId
+              rolePrefix: 'func-fs-scoremodifier'
+              messagePrefix: toolSweepLine
+            }
+          ]
+        : [],
+      hasProtocolgenerator
+        ? [
+            {
+              key: 'protocolgenerator-sweep'
+              title: 'Protocol Generator clean-up'
+              workspaceId: protocolsWorkspaceId
+              rolePrefix: 'func-fs-protocols'
+              messagePrefix: toolSweepLine
+            }
+          ]
+        : []
+    )
+    resourceHealthScopes: map(resourceHealthGroupNames, name => subscriptionResourceId('Microsoft.Resources/resourceGroups', name))
+    serviceHealthAlertEnabled: serviceHealthAlertEnabled
+  }
+}
+
 output resourceGroupName string = rg.name
 output webAppName string = webApp.outputs.webAppName
 output webAppDefaultHostName string = webApp.outputs.webAppDefaultHostName
@@ -359,3 +588,6 @@ output customDomain string = customDomain
 output dnsZoneName string = dnsZoneName
 output dnsResourceGroupName string = dnsRg.name
 output dnsNameServers array = dns.outputs.nameServers
+output alertActionGroupName string = monitoring.outputs.actionGroupName
+output alertEmailConfigured bool = monitoring.outputs.alertEmailConfigured
+output availabilityTestsEnabled bool = availabilityTestsEnabled
