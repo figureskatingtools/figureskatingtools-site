@@ -93,3 +93,21 @@ param hovtpTrustedProxyHops = 3
 // copied into this environment's GitHub secret PROXY_SHARED_SECRET_HOVTP.
 // Empty (unset) leaves the gate off rather than locking FS Manager out.
 param hovtpProxySharedSecret = readEnvironmentVariable('PROXY_SHARED_SECRET_HOVTP', '')
+
+// --- Monitoring (modules/monitoring.bicep, infra/MONITORING.md) ---
+// Test gets every alert rule, so a change is seen working before prod, but no
+// ALERT_EMAIL: the rules fire under Monitor > Alerts and nobody is mailed.
+param alertEmail = readEnvironmentVariable('ALERT_EMAIL', '')
+
+// The 15-minute availability tests bill per run, so they are deployed switched
+// off here. Set the GitHub environment variable AVAILABILITY_TESTS_ENABLED=true
+// for the length of a verification, then remove it and redeploy.
+param availabilityTestsEnabled = readEnvironmentVariable('AVAILABILITY_TESTS_ENABLED', 'false') == 'true'
+
+// The test FS Manager endpoint, checked once a day by the platform app.
+param hovtpPublicHealthUrl = 'https://test-api.figureskatingtools.com/api/health'
+
+// The publishing layer and the DNS zone are shared with prod, which watches
+// them; so does the subscription-wide Service Health alert.
+param sharedInfraResourceGroupNames = []
+param serviceHealthAlertEnabled = false

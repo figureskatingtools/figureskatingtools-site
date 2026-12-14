@@ -77,6 +77,13 @@ param externalNewUsersEnabled bool = true
 @description('The value the HOVTP listener gets for HOVTP_ENABLED.')
 param hovtpEnabled bool = true
 
+// The daily_check timer GETs each of these once a day (04:30 UTC) and logs one
+// "Daily check: {...}" line per target; the alert rules on those lines are in
+// modules/monitoring.bicep. For the endpoints that do not need a 15-minute
+// availability test.
+@description('JSON list of {"name","url"} the platform app checks once a day. https only; empty list = no checks.')
+param dailyCheckTargets string = '[]'
+
 resource appServicePlan 'Microsoft.Web/serverfarms@2023-12-01' = {
   name: appServicePlanName
   location: location
@@ -170,6 +177,10 @@ resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
           value: string(hovtpEnabled)
         }
         {
+          name: 'DAILY_CHECK_TARGETS'
+          value: dailyCheckTargets
+        }
+        {
           name: 'USERS_TABLE'
           value: usersTableName
         }
@@ -244,3 +255,7 @@ output functionPrincipalId string = functionApp.identity.principalId
 // The HOVTP listener Function App shares this Application Insights component so
 // both halves of an ingest land in one trace stream.
 output appInsightsConnectionString string = appInsights.properties.ConnectionString
+// For modules/monitoring.bicep: the availability tests live in the component,
+// the log alert rules query the workspace.
+output appInsightsId string = appInsights.id
+output logAnalyticsWorkspaceId string = logAnalytics.id

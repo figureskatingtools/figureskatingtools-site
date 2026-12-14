@@ -59,6 +59,8 @@ after teardown (step 7).
 | `EXTERNAL_ACCESS_ROLE` | app role External ID users need (default `Site.Access`) | **new**, optional. Without it the router sends them to `/no-access/` and answers APIs 403 `access_not_granted`. See `infra/EXTERNAL-ID.md` → Access gate (role first, deploy, then Assignment required = No) |
 | `AUTH_EXTERNAL_AUTHORITY_HOST` | `login.figureskatingtools.com` (the custom URL domain) | optional; empty = `<EXTERNAL_TENANT_ID>.ciamlogin.com` |
 | `AUTH_LOGIN_PROVIDER` | `aad` (default) | optional. The router's `/signin` provider segment |
+| `ALERT_EMAIL` | the address alerts are e-mailed to | **prod only**. Unset = the alert rules still fire and show in the portal, nobody is mailed (what `test` wants). See `infra/MONITORING.md` |
+| `AVAILABILITY_TESTS_ENABLED` | `true`/`false` | optional. The 15-minute outside tests, billed per run. Unset = on in prod, off in test; set `true` on `test` only for the length of a verification |
 
 There is **no** External ID secret, in GitHub or anywhere else: external mode is
 credential-free by design (`infra/EXTERNAL-ID.md`).

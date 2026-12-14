@@ -83,6 +83,21 @@
     },
     "hovtpProxySharedSecret": {
       "value": ""
+    },
+    "alertEmail": {
+      "value": ""
+    },
+    "availabilityTestsEnabled": {
+      "value": false
+    },
+    "hovtpPublicHealthUrl": {
+      "value": "https://test-api.figureskatingtools.com/api/health"
+    },
+    "sharedInfraResourceGroupNames": {
+      "value": []
+    },
+    "serviceHealthAlertEnabled": {
+      "value": false
     }
   }
 }

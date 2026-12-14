@@ -254,6 +254,7 @@ resource siteAppSettings 'Microsoft.Web/sites/config@2022-09-01' = {
 }
 
 output webAppName string = webApp.name
+output webAppId string = webApp.id
 output webAppDefaultHostName string = webApp.properties.defaultHostName
 output customDomainVerificationId string = webApp.properties.customDomainVerificationId
 // `inboundIpAddress` is returned by the ARM GET (it is what

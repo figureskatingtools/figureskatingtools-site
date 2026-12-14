@@ -102,3 +102,29 @@ param hovtpTrustedProxyHops = 3
 // enforcement on, and the `proxyHeader` field in the listener's log record is
 // how to see beforehand who would be refused.
 param hovtpProxySharedSecret = readEnvironmentVariable('PROXY_SHARED_SECRET_HOVTP', '')
+
+// --- Monitoring (modules/monitoring.bicep, infra/MONITORING.md) ---
+// Where alerts are e-mailed: the GitHub environment variable ALERT_EMAIL, kept
+// out of this public repository. Unset = the rules still fire and show in the
+// portal, but nobody is mailed.
+param alertEmail = readEnvironmentVariable('ALERT_EMAIL', '')
+
+// The 15-minute availability tests bill per run (about EUR 3.50 a month each).
+// On in prod; the GitHub environment variable AVAILABILITY_TESTS_ENABLED=false
+// pauses them without removing the rules.
+param availabilityTestsEnabled = readEnvironmentVariable('AVAILABILITY_TESTS_ENABLED', 'true') != 'false'
+
+// The FS Manager endpoint as FS Manager reaches it (Front Door + WAF -> API
+// Management -> the listener), checked once a day by the platform app.
+param hovtpPublicHealthUrl = 'https://api.figureskatingtools.com/api/health'
+
+// Shared by both environments, so only prod watches them: the publishing layer
+// (Front Door, API Management) and the DNS zone.
+param sharedInfraResourceGroupNames = [
+  'rg-pub-shared-swc'
+  'rg-fs-dns'
+]
+
+// Azure Service Health incidents for Sweden Central and global services.
+// Subscription-wide, and test shares the subscription, so prod only.
+param serviceHealthAlertEnabled = true
