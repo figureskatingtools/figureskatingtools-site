@@ -47,6 +47,17 @@ interface GenerateResult {
     expiration: string | null;
     htmlFileName?: string;
     htmlUrl?: string | null;
+    /** Layout the CAT page was written in (absent from an older backend) */
+    htmlLayout?: string;
+}
+
+/** The two layouts a results site can use for its pages */
+type PageLayout = 'classic' | 'modern';
+const LAYOUT_LABEL: Record<PageLayout, string> = { classic: 'old layout', modern: 'new layout' };
+
+/** A backend layout value as one of ours; null when it names neither */
+function asLayout(value: unknown): PageLayout | null {
+    return value === 'classic' || value === 'modern' ? value : null;
 }
 
 type Tool = 'perskater' | 'results';
@@ -163,6 +174,11 @@ appElement.innerHTML = `
               <input id="r-venue" class="form-input"></div>
             <div class="field"><label class="form-label" for="r-catpage">Category page (HTML filename)</label>
               <select id="r-catpage" class="form-input"><option value="">— auto-match from index —</option></select></div>
+            <div class="field"><label class="form-label" for="r-layout">Category page layout</label>
+              <select id="r-layout" class="form-input">
+                <option value="classic" selected>Old layout</option>
+                <option value="modern">New layout</option>
+              </select></div>
             <div class="field"><label class="form-label" for="r-category">Category label (badge)</label>
               <input id="r-category" class="form-input" value="TULOKKAAT"></div>
             <div class="field"><label class="form-label" for="r-supertitle">Supertitle</label>
@@ -353,6 +369,8 @@ async function runResults(requested: PlatformCompetition) {
         supertitle: val('r-supertitle'),
         catFile: val('r-catpage'),
         indexUrl: val('idx-url'),
+        // Always explicit: what the selector shows is what gets written
+        layout: val('r-layout'),
         // Blank → backend applies the category default (Tulokkaat = FSM name)
         pdfFile: customFilename ? val('r-filename') : '',
     });
@@ -380,10 +398,16 @@ async function runResults(requested: PlatformCompetition) {
             ? downloadLink(htmlUrl, data.htmlFileName, `Download ${data.htmlFileName}`, false)
             : `<span class="text-muted">${escapeHtml(data.htmlFileName)}: link unavailable — generate again</span>`)
         : '';
+    // Say which layout the page came out in (the backend's word, not the selector's)
+    const htmlLayout = asLayout(data.htmlLayout);
+    const layoutNote = data.htmlFileName && htmlLayout
+        ? `<p class="text-muted">${escapeHtml(data.htmlFileName)} uses the ${LAYOUT_LABEL[htmlLayout]}.</p>`
+        : '';
     resultArea.innerHTML = `
         <div class="result-card">
             <p class="status-success">Results page created.</p>
             <p class="text-muted">${escapeHtml(data.name)}</p>
+            ${layoutNote}
             <div class="result-actions">
                 ${downloadLink(downloadUrl, data.fileName, `Download ${data.fileName}`)}
                 ${htmlBtn}
@@ -480,8 +504,16 @@ async function fetchIndex() {
             opt.textContent = `${c.name} (${c.catFile})`;
             sel.appendChild(opt);
         }
+        // The category page defaults to the layout of the fetched site; the
+        // selector stays free to change afterwards
+        const layout = asLayout(data.layout);
+        if (layout) (document.getElementById('r-layout') as HTMLSelectElement).value = layout;
         const n = (data.categories || []).length;
-        status.innerHTML = `<span class="status-success">Loaded${n ? ` — ${n} categor${n === 1 ? 'y' : 'ies'}` : ''}.</span>`;
+        const parts = [
+            ...(n ? [`${n} categor${n === 1 ? 'y' : 'ies'}`] : []),
+            ...(layout ? [`site uses the ${LAYOUT_LABEL[layout]}`] : []),
+        ];
+        status.innerHTML = `<span class="status-success">Loaded${parts.length ? ` — ${parts.join(', ')}` : ''}.</span>`;
     } catch (e) {
         status.innerHTML = `<span class="status-error">Could not fetch the index page.</span>`;
         console.error(e);
